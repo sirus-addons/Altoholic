@@ -1,6 +1,6 @@
 ﻿## Interface: 30300
 ## Title: DataStore_Stats
-## Notes: |@Version: 1@|Stores information about character statistics
+## Notes: |@Version: 2@|Stores information about character statistics
 ## Author: Thaoky (EU-Marécages de Zangar)
 ## Version: 3.3.001
 ## Dependencies: DataStore

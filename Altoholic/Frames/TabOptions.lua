@@ -225,17 +225,10 @@ function Altoholic.Options:Init()
 	
 	value = AltoholicGeneralOptions_SliderAngle:GetValue()
 	AltoholicGeneralOptions_SliderAngle.tooltipText = L["Move to change the angle of the minimap icon"]
-	AltoholicGeneralOptions_SliderAngleLow:SetText("1");
+	AltoholicGeneralOptions_SliderAngleLow:SetText("0");
 	AltoholicGeneralOptions_SliderAngleHigh:SetText("360"); 
 	AltoholicGeneralOptions_SliderAngleText:SetText(format("%s (%s)", L["Minimap Icon Angle"], value))
 	L["Move to change the angle of the minimap icon"] = nil
-	
-	value = AltoholicGeneralOptions_SliderRadius:GetValue()
-	AltoholicGeneralOptions_SliderRadius.tooltipText = L["Move to change the radius of the minimap icon"]; 
-	AltoholicGeneralOptions_SliderRadiusLow:SetText("1");
-	AltoholicGeneralOptions_SliderRadiusHigh:SetText("200"); 
-	AltoholicGeneralOptions_SliderRadiusText:SetText(format("%s (%s)", L["Minimap Icon Radius"], value))
-	L["Move to change the radius of the minimap icon"] = nil
 	
 	AltoholicGeneralOptions_ShowMinimapText:SetText(L["Show Minimap Icon"])
 	L["Show Minimap Icon"] = nil
@@ -359,9 +352,8 @@ function Altoholic.Options:RestoreToUI()
 	AltoholicGeneralOptions_GuildBankAutoUpdate:SetChecked(O.GuildBankAutoUpdate)
 	AltoholicGeneralOptions_ClampWindowToScreen:SetChecked(O.ClampWindowToScreen)
 
-	AltoholicGeneralOptions_SliderAngle:SetValue(O.MinimapIconAngle)
-	AltoholicGeneralOptions_SliderRadius:SetValue(O.MinimapIconRadius)
-	AltoholicGeneralOptions_ShowMinimap:SetChecked(O.ShowMinimap)
+	AltoholicGeneralOptions_SliderAngle:SetValue(O.MinimapIcon.minimapPos)
+	AltoholicGeneralOptions_ShowMinimap:SetChecked(not O.MinimapIcon.hide)
 	AltoholicGeneralOptions_SliderScale:SetValue(O.UIScale)
 	AltoholicFrame:SetScale(O.UIScale)
 	AltoholicGeneralOptions_SliderAlpha:SetValue(O.UITransparency)
@@ -404,34 +396,6 @@ function Altoholic.Options:RestoreToUI()
 	AltoholicCalendarOptionsFirstDay:SetChecked(O.WeekStartsMonday)
 	AltoholicCalendarOptionsDialogBox:SetChecked(O.WarningDialogBox)
 	AltoholicCalendarOptionsDisableWarnings:SetChecked(O.DisableWarnings)
-end
-
-function Altoholic:UpdateMinimapIconCoords()
-	-- Thanks to Atlas for this code, modified to fit this addon's requirements though
-	local xPos, yPos = GetCursorPosition() 
-	local centerX, centerY = Minimap:GetCenter()
-	local scale = Minimap:GetEffectiveScale()
-
-	xPos = centerX - xPos/scale
-	yPos = yPos/scale - centerY
-
-	local O = self.db.global.options
-	O.MinimapIconAngle = math.deg(math.atan2(yPos, xPos))
-
-	if(O.MinimapIconAngle < 0) then
-		O.MinimapIconAngle = O.MinimapIconAngle + 360
-	end
-	AltoholicGeneralOptions_SliderAngle:SetValue(O.MinimapIconAngle)
-end
-
-function Altoholic:MoveMinimapIcon()
-	local O = self.db.global.options
-	local radius = O.MinimapIconRadius * Minimap:GetWidth() / 140
-	
-	AltoholicMinimapButton:ClearAllPoints()
-	AltoholicMinimapButton:SetPoint(	"CENTER", "Minimap", "CENTER",
-		- (radius * cos(O.MinimapIconAngle)),
-		radius * sin(O.MinimapIconAngle)	);
 end
 
 function Altoholic.Options:Get(name)

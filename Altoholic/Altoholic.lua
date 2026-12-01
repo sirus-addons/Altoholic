@@ -36,8 +36,6 @@ local function InitLocalization()
 	-- in versions prior to 3.1.003, they were initialized through global constants named XML_ALTO_???
 	-- the strings stayed in memory for no reason, and could not be included in the automated localization offered by curse, hence the change of approach.
 	
-	AltoholicMinimapButton.tooltip = format("%s\n%s\n%s",	addonName, WHITE..L["Left-click to |cFF00FF00open"], WHITE..L["Right-click to |cFF00FF00drag"] )
-	
 	AltoAccountSharing_InfoButton.tooltip = format("%s|r\n%s\n%s\n\n%s",
 		WHITE..L["Account Name"], 
 		L["Enter an account name that will be\nused for |cFF00FF00display|r purposes only."],
@@ -352,13 +350,6 @@ function addon:OnEnable()
 
 	addon.Options:RestoreToUI()
 
-	if Altoholic.Options:Get("ShowMinimap") == 1 then
-		addon:MoveMinimapIcon()
-		AltoholicMinimapButton:Show();
-	else
-		AltoholicMinimapButton:Hide();
-	end
-	
 	addon:RegisterEvent("BAG_UPDATE", addon.Containers.OnBagUpdate)
 	addon:RegisterEvent("FRIENDLIST_UPDATE", ScanFriends);
 	addon:RegisterEvent("CHAT_MSG_SYSTEM", OnChatMsgSystem);
@@ -622,7 +613,7 @@ function addon:GetSuggestion(index, level)
 	end
 end
 
-function Altoholic:UpdateSlider(name, text, field)
+function Altoholic:UpdateSlider(name, text)
 	local s = _G[name]
 	_G[name .. "Text"]:SetText(text .. " (" .. s:GetValue() ..")");
 
@@ -630,8 +621,8 @@ function Altoholic:UpdateSlider(name, text, field)
 	local a = Altoholic.db.global
 	if a == nil then return	end
 	
-	a.options[field] = s:GetValue()
-	self:MoveMinimapIcon()
+	a.options.MinimapIcon.minimapPos = s:GetValue()
+	LibStub("LibDBIcon-1.0"):Refresh(addonName)
 end
 
 function Altoholic:ShowWidgetTooltip(frame)
