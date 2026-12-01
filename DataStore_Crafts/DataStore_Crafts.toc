@@ -1,6 +1,6 @@
 ﻿## Interface: 30300
 ## Title: DataStore_Crafts
-## Notes: |@Version: 1@|Stores information about professions & crafts
+## Notes: |@Version: 2@|Stores information about professions & crafts
 ## Author: Thaoky (EU-Marécages de Zangar)
 ## Version: 3.3.002
 ## Dependencies: DataStore
