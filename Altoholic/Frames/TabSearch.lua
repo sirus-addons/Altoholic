@@ -282,7 +282,7 @@ function ns:SetMode(mode)
 			local text = select(i, strsplit("|", addon.Equipment.FormatStats[addon.Search:GetClass()]))
 			
 			if text then
-				Columns:Add(string.sub(text, 1, 3), 50, function(self)
+				Columns:Add((utf8 and utf8.sub or string.sub)(text, 1, 3), 50, function(self)
 					addon.Search:SortResults(self, "stat") -- use a getID to know which stat
 				end)
 			else
