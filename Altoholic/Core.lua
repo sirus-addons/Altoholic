@@ -104,11 +104,6 @@ local AddonDB_Defaults = {
 			GuildMailWarning = 1,			-- be informed when a guildie sends a mail to one of my alts
 			NameAutoComplete = 1,
 			
-			-- ** Minimap options **
-			MinimapIconAngle = 180,
-			MinimapIconRadius = 78,
-			ShowMinimap = 1,
-			
 			-- ** Tooltip options **
 			TooltipSource = 1,
 			TooltipCount = 1,
@@ -136,11 +131,16 @@ local AddonDB_Defaults = {
 }}
 
 -- ** LDB Launcher **
-LibStub:GetLibrary("LibDataBroker-1.1"):NewDataObject(addonName, {
+local tooltipText = format("%s\n|cFFFFFFFF%s", addonName, L["Left-click to |cFF00FF00open"])
+local dataObject = LibStub:GetLibrary("LibDataBroker-1.1"):NewDataObject(addonName, {
 	type = "launcher",
 	icon = "Interface\\Icons\\INV_Drink_13",
+	iconCoords = { 0.075, 0.925, 0.075, 0.925 },
 	OnClick = function(clickedframe, button)
 		addon:ToggleUI()
+	end,
+	OnTooltipShow = function(tooltip)
+		tooltip:AddLine(tooltipText)
 	end,
 	text = (Broker2FuBar) and addonName or nil,		-- only for fubar,  not for ldb
 	label = addonName,
@@ -194,6 +194,13 @@ local GuildCommCallbacks = {
 function addon:OnInitialize()
 	addon.db = LibStub("AceDB-3.0"):New(addonName .. "DB", AddonDB_Defaults)
 	LibStub("AceConfig-3.0"):RegisterOptionsTable(addonName, options)
+
+	local O = addon.db.global.options
+	if not O.MinimapIcon then
+		O.MinimapIcon = { minimapPos = (180 - (O.MinimapIconAngle or 180)) % 360, hide = O.ShowMinimap == 0 }
+		O.MinimapIconAngle, O.MinimapIconRadius, O.ShowMinimap = nil, nil, nil
+	end
+	LibStub("LibDBIcon-1.0"):Register(addonName, dataObject, O.MinimapIcon)
 
 	addon:RegisterChatCommand("Altoholic", "ChatCommand")
 	addon:RegisterChatCommand("Alto", "ChatCommand")

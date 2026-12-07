@@ -493,7 +493,7 @@ function Altoholic.Calendar:Update()
 	
 	-- initialize weekdays
 	for i = 1, 7 do
-		_G["AltoholicFrameCalendarWeekday"..i.."Name"]:SetText(string.sub(CALENDAR_WEEKDAY_NAMES[GetWeekdayIndex(i)], 1, 3));
+		_G["AltoholicFrameCalendarWeekday"..i.."Name"]:SetText((utf8 and utf8.sub or string.sub)(CALENDAR_WEEKDAY_NAMES[GetWeekdayIndex(i)], 1, 3));
 	end
 
 	local buttonIndex = 1;

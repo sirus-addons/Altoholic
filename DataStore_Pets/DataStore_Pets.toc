@@ -1,6 +1,6 @@
 ﻿## Interface: 30300
 ## Title: DataStore_Pets
-## Notes: |@Version: 1@|Stores information about character pets and mounts
+## Notes: |@Version: 2@|Stores information about character pets and mounts
 ## Author: Thaoky (EU-Marécages de Zangar)
 ## Version: 3.3.001
 ## Dependencies: DataStore
