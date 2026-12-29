@@ -33,6 +33,7 @@ local function FilterRarity()
 end
 
 local function FilterItemLevel()
+	if type(searchedItem["itemLevel"]) ~= "number" then return end
 	if searchedItem["itemLevel"] > filters["itemLevel"] then		-- strictly superior, fully intentional
 		return true		-- searched item has higher iLvl than filter, keep it
 	end
@@ -106,7 +107,7 @@ function ns:ItemPassesFilters()
 	-- 	ex: if a user wants to filter items based on their level in the UI, it means he doesn't want to see items outside of the specifies boundaries, so the filter "Level" is enabled, and items are filtered out.
 
 	if filters.list then		-- there might not be any filter
-		for _, func in pairs(filters.list) do
+		for _, func in ipairs(filters.list) do
 			if not func() then		-- if any of the filters returns false/nil, exit
 				return
 			end

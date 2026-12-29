@@ -19,6 +19,7 @@ local CLASS_SHAMAN		= "SHAMAN"
 local CLASS_PALADIN		= "PALADIN"
 local CLASS_PRIEST		= "PRIEST"
 local CLASS_DEATHKNIGHT	= "DEATHKNIGHT"
+local CLASS_MONK			= "MONK"
 
 --[[
 
@@ -65,15 +66,6 @@ ITEM_MOD_RESILIENCE_RATING = "Improves your resilience rating by %d.";
 
 local STAT_AP = L["Increases attack power by %d+"]
 local STAT_MP5 = L["Restores %d+ mana per"]
-local STAT_SHAMAN_ONLY = L["Classes: Shaman"] .. "$"
-local STAT_MAGE_ONLY = L["Classes: Mage"] .. "$"
-local STAT_ROGUE_ONLY = L["Classes: Rogue"] .. "$"
-local STAT_HUNTER_ONLY = L["Classes: Hunter"] .. "$"
-local STAT_WARRIOR_ONLY = L["Classes: Warrior"] .. "$"
-local STAT_PALADIN_ONLY = L["Classes: Paladin"] .. "$"
-local STAT_WARLOCK_ONLY = L["Classes: Warlock"] .. "$"
-local STAT_PRIEST_ONLY = L["Classes: Priest"] .. "$"
-local STAT_DK_ONLY = L["Classes: Death Knight"] .. "$"
 local STAT_RESIST = L["Resistance"]
 
 
@@ -81,11 +73,33 @@ addon.Equipment = {}
 
 local ns = addon.Equipment		-- ns = namespace
 
--- When processing item stats, exclude an item if one of these strings is encountered, then discard the item
--- ex: if you're searching an update for the shoulder slot of your warrior, then the items listed will be of type "Armor" & subtype "Plate",
--- 	so parsing each line of stat is necessary to determine if a warrior can use the item.. therefore, the algorithm tries to find one of the words
---	that will help filtering out the item (if plate has +intel or +mana, it's obviously not for a warrior ..)
 ns.ExcludeStats = {
+	[CLASS_MONK.."Tank"] = {
+		STAT_RESIST,
+		SPELL_STAT4_NAME,
+		STAT_MP5,
+		ITEM_MOD_SPELL_POWER,
+		ITEM_MOD_BLOCK_RATING,
+		ITEM_MOD_RESILIENCE_RATING
+	},
+	[CLASS_MONK.."DPS"] = {
+		STAT_RESIST,
+		SPELL_STAT4_NAME,
+		STAT_MP5,
+		ITEM_MOD_SPELL_POWER,
+		ITEM_MOD_BLOCK_RATING,
+		ITEM_MOD_DEFENSE_SKILL_RATING
+	},
+	[CLASS_MONK.."Heal"] = {
+		STAT_RESIST,
+		SPELL_STAT1_NAME,
+		SPELL_STAT2_NAME,
+		ITEM_MOD_DODGE_RATING,
+		ITEM_MOD_DEFENSE_SKILL_RATING,
+		ITEM_MOD_BLOCK_RATING,
+		ITEM_MOD_RESILIENCE_RATING,
+		STAT_AP
+	},
 	[CLASS_MAGE.."DPS"] = { 
 		STAT_RESIST, 
 		SPELL_STAT1_NAME, 
@@ -93,9 +107,7 @@ ns.ExcludeStats = {
 		STAT_AP, 
 		ITEM_MOD_DEFENSE_SKILL_RATING, 
 		ITEM_MOD_DODGE_RATING, 
-		ITEM_MOD_BLOCK_RATING, 
-		STAT_PRIEST_ONLY, 
-		STAT_WARLOCK_ONLY
+		ITEM_MOD_BLOCK_RATING
 	},
 	[CLASS_WARRIOR.."Tank"]	= { 
 		STAT_RESIST, 
@@ -104,8 +116,7 @@ ns.ExcludeStats = {
 		STAT_MP5, 
 		ITEM_MOD_SPELL_POWER, 
 		ITEM_MOD_RESILIENCE_RATING, 
-		STAT_AP, 
-		STAT_PALADIN_ONLY
+		STAT_AP
 	},
 	[CLASS_WARRIOR.."DPS"] = { 
 		STAT_RESIST, 
@@ -113,8 +124,7 @@ ns.ExcludeStats = {
 		SPELL_STAT5_NAME, 
 		STAT_MP5, 
 		ITEM_MOD_SPELL_POWER, 
-		ITEM_MOD_DEFENSE_SKILL_RATING, 
-		STAT_PALADIN_ONLY
+		ITEM_MOD_DEFENSE_SKILL_RATING
 	},
 	[CLASS_HUNTER.."DPS"] = { 
 		STAT_RESIST, 
@@ -122,8 +132,7 @@ ns.ExcludeStats = {
 		ITEM_MOD_SPELL_POWER, 
 		ITEM_MOD_DODGE_RATING, 
 		ITEM_MOD_DEFENSE_SKILL_RATING, 
-		ITEM_MOD_BLOCK_RATING, 
-		STAT_SHAMAN_ONLY
+		ITEM_MOD_BLOCK_RATING
 	},
 	[CLASS_ROGUE.."DPS"] = { 
 		STAT_RESIST, 
@@ -140,14 +149,11 @@ ns.ExcludeStats = {
 		STAT_AP, 
 		ITEM_MOD_DEFENSE_SKILL_RATING, 
 		ITEM_MOD_DODGE_RATING, 
-		ITEM_MOD_BLOCK_RATING, 
-		STAT_MAGE_ONLY, 
-		STAT_PRIEST_ONLY
+		ITEM_MOD_BLOCK_RATING
 	},
 	[CLASS_DRUID.."Tank"] = { 
 		STAT_RESIST, 
 		ITEM_MOD_SPELL_POWER, 
-		STAT_ROGUE_ONLY, 
 		ITEM_MOD_RESILIENCE_RATING
 	},
 	[CLASS_DRUID.."Heal"] = { 
@@ -165,8 +171,7 @@ ns.ExcludeStats = {
 		SPELL_STAT4_NAME, 
 		ITEM_MOD_SPELL_POWER, 
 		ITEM_MOD_DEFENSE_SKILL_RATING, 
-		ITEM_MOD_BLOCK_RATING, 
-		STAT_ROGUE_ONLY
+		ITEM_MOD_BLOCK_RATING
 	},
 	[CLASS_DRUID.."Balance"] = { 
 		STAT_RESIST, 
@@ -192,8 +197,7 @@ ns.ExcludeStats = {
 		ITEM_MOD_SPELL_POWER, 
 		ITEM_MOD_DODGE_RATING, 
 		ITEM_MOD_DEFENSE_SKILL_RATING, 
-		ITEM_MOD_BLOCK_RATING, 
-		STAT_HUNTER_ONLY
+		ITEM_MOD_BLOCK_RATING
 	},
 	[CLASS_SHAMAN.."Elemental"] = { 
 		STAT_RESIST, 
@@ -212,8 +216,7 @@ ns.ExcludeStats = {
 		STAT_AP, 
 		ITEM_MOD_SPELL_POWER, 
 		ITEM_MOD_RESILIENCE_RATING, 
-		ITEM_MOD_CRIT_RATING, 
-		STAT_WARRIOR_ONLY
+		ITEM_MOD_CRIT_RATING
 	},
 	[CLASS_PALADIN.."Heal"]	= { 
 		STAT_RESIST, 
@@ -231,8 +234,8 @@ ns.ExcludeStats = {
 		ITEM_MOD_SPELL_POWER, 
 		ITEM_MOD_DODGE_RATING, 
 		ITEM_MOD_BLOCK_RATING, 
-		ITEM_MOD_DEFENSE_SKILL_RATING, 
-		STAT_WARRIOR_ONLY },
+		ITEM_MOD_DEFENSE_SKILL_RATING
+	},
 	[CLASS_PRIEST.."Heal"] = { 
 		STAT_RESIST, 
 		SPELL_STAT1_NAME, 
@@ -250,9 +253,7 @@ ns.ExcludeStats = {
 		STAT_AP, 
 		ITEM_MOD_DEFENSE_SKILL_RATING, 
 		ITEM_MOD_DODGE_RATING, 
-		ITEM_MOD_BLOCK_RATING, 
-		STAT_MAGE_ONLY, 
-		STAT_WARLOCK_ONLY
+		ITEM_MOD_BLOCK_RATING
 	},
 	[CLASS_DEATHKNIGHT.."Tank"] = { 
 		STAT_RESIST, 
@@ -260,9 +261,7 @@ ns.ExcludeStats = {
 		SPELL_STAT5_NAME, 
 		STAT_MP5, 
 		ITEM_MOD_SPELL_POWER, 
-		ITEM_MOD_RESILIENCE_RATING, 
-		STAT_WARRIOR_ONLY,
-		STAT_PALADIN_ONLY
+		ITEM_MOD_RESILIENCE_RATING
 	},
 	[CLASS_DEATHKNIGHT.."DPS"] = { 
 		STAT_RESIST, 
@@ -273,9 +272,7 @@ ns.ExcludeStats = {
 		ITEM_MOD_DODGE_RATING, 
 		ITEM_MOD_BLOCK_RATING, 
 		ITEM_MOD_SPELL_POWER, 
-		ITEM_MOD_RESILIENCE_RATING,
-		STAT_WARRIOR_ONLY,
-		STAT_PALADIN_ONLY
+		ITEM_MOD_RESILIENCE_RATING
 	}
 }
 
@@ -285,6 +282,9 @@ ns.BaseStats = {	-- the order of these strings should match the "-s" in the asso
 	[CLASS_WARRIOR.."DPS"]	= { SPELL_STAT3_NAME, SPELL_STAT1_NAME, SPELL_STAT2_NAME, ITEM_MOD_CRIT_RATING, ITEM_MOD_HIT_RATING, STAT_AP },
 	[CLASS_HUNTER.."DPS"]	= { SPELL_STAT3_NAME, SPELL_STAT2_NAME, SPELL_STAT4_NAME, ITEM_MOD_CRIT_RATING, ITEM_MOD_HIT_RATING, STAT_AP },
 	[CLASS_ROGUE.."DPS"]		= { SPELL_STAT3_NAME, SPELL_STAT2_NAME, ITEM_MOD_CRIT_RATING, ITEM_MOD_HIT_RATING, STAT_AP },
+	[CLASS_MONK.."Tank"]		= { SPELL_STAT3_NAME, SPELL_STAT2_NAME, ITEM_MOD_DEFENSE_SKILL_RATING, ITEM_MOD_DODGE_RATING, ITEM_MOD_HIT_RATING },
+	[CLASS_MONK.."DPS"]		= { SPELL_STAT3_NAME, SPELL_STAT2_NAME, ITEM_MOD_CRIT_RATING, ITEM_MOD_HIT_RATING, STAT_AP },
+	[CLASS_MONK.."Heal"]		= { SPELL_STAT3_NAME, SPELL_STAT4_NAME, SPELL_STAT5_NAME, ITEM_MOD_CRIT_RATING, STAT_MP5, ITEM_MOD_SPELL_POWER },
 	[CLASS_WARLOCK.."DPS"]	= { SPELL_STAT3_NAME, SPELL_STAT4_NAME, ITEM_MOD_CRIT_RATING, ITEM_MOD_HIT_RATING, ITEM_MOD_SPELL_POWER },
 	[CLASS_DRUID.."Tank"]	= { SPELL_STAT3_NAME, SPELL_STAT1_NAME, SPELL_STAT2_NAME, ITEM_MOD_DEFENSE_SKILL_RATING, ITEM_MOD_DODGE_RATING, ITEM_MOD_HIT_RATING },
 	[CLASS_DRUID.."Heal"]	= { SPELL_STAT3_NAME, SPELL_STAT4_NAME, SPELL_STAT5_NAME, ITEM_MOD_CRIT_RATING, STAT_MP5, ITEM_MOD_SPELL_POWER },
@@ -308,6 +308,9 @@ ns.FormatStats = {
 	[CLASS_WARRIOR.."DPS"]	= SPELL_STAT3_NAME .."|".. SPELL_STAT1_NAME .."|".. SPELL_STAT2_NAME .."|".. COMBAT_RATING_NAME9 .."|".. COMBAT_RATING_NAME6 .."|" .. ATTACK_POWER_TOOLTIP,
 	[CLASS_HUNTER.."DPS"]	= SPELL_STAT3_NAME .."|".. SPELL_STAT2_NAME .."|".. SPELL_STAT4_NAME .."|".. COMBAT_RATING_NAME10 .."|".. COMBAT_RATING_NAME7 .."|".. ATTACK_POWER_TOOLTIP,
 	[CLASS_ROGUE.."DPS"]		= SPELL_STAT3_NAME .."|".. SPELL_STAT2_NAME .."|".. COMBAT_RATING_NAME9 .."|".. COMBAT_RATING_NAME6 .."|".. ATTACK_POWER_TOOLTIP,
+	[CLASS_MONK.."Tank"]		= SPELL_STAT3_NAME .."|".. SPELL_STAT2_NAME .."|".. COMBAT_RATING_NAME2 .."|".. COMBAT_RATING_NAME3 .."|".. COMBAT_RATING_NAME6,
+	[CLASS_MONK.."DPS"]		= SPELL_STAT3_NAME .."|".. SPELL_STAT2_NAME .."|".. COMBAT_RATING_NAME9 .."|".. COMBAT_RATING_NAME6 .."|".. ATTACK_POWER_TOOLTIP,
+	[CLASS_MONK.."Heal"]		= SPELL_STAT3_NAME .."|".. SPELL_STAT4_NAME .."|".. SPELL_STAT5_NAME .."|".. COMBAT_RATING_NAME11 .."|".. MANA_REGEN .."|".. BONUS_HEALING,
 	[CLASS_WARLOCK.."DPS"]	= SPELL_STAT3_NAME .."|".. SPELL_STAT4_NAME .."|".. COMBAT_RATING_NAME11 .."|".. COMBAT_RATING_NAME8 .."|".. SPELLS,
 	[CLASS_DRUID.."Tank"]	= SPELL_STAT3_NAME .."|".. SPELL_STAT1_NAME .."|".. SPELL_STAT2_NAME .."|".. COMBAT_RATING_NAME2 .."|".. COMBAT_RATING_NAME3 .."|".. COMBAT_RATING_NAME6,
 	[CLASS_DRUID.."Heal"]	= SPELL_STAT3_NAME .."|".. SPELL_STAT4_NAME .."|".. SPELL_STAT5_NAME .."|".. COMBAT_RATING_NAME11 .."|".. MANA_REGEN .."|".. BONUS_HEALING,
@@ -324,6 +327,56 @@ ns.FormatStats = {
 	[CLASS_DEATHKNIGHT.."Tank"]	= SPELL_STAT3_NAME .."|".. SPELL_STAT1_NAME .."|".. COMBAT_RATING_NAME2 .."|".. COMBAT_RATING_NAME3 .."|".. COMBAT_RATING_NAME6,
 	[CLASS_DEATHKNIGHT.."DPS"]	= SPELL_STAT3_NAME .."|".. SPELL_STAT1_NAME .."|".. SPELL_STAT2_NAME .."|".. COMBAT_RATING_NAME9 .."|".. COMBAT_RATING_NAME6 .."|" .. ATTACK_POWER_TOOLTIP
 }
+
+local upgradeRoles = { "Tank", "DPS", "Balance", "Elemental", "Heal" }
+local statKeys = {
+	[SPELL_STAT1_NAME] = "ITEM_MOD_STRENGTH_SHORT",
+	[SPELL_STAT2_NAME] = "ITEM_MOD_AGILITY_SHORT",
+	[SPELL_STAT3_NAME] = "ITEM_MOD_STAMINA_SHORT",
+	[SPELL_STAT4_NAME] = "ITEM_MOD_INTELLECT_SHORT",
+	[SPELL_STAT5_NAME] = "ITEM_MOD_SPIRIT_SHORT",
+	[ITEM_MOD_CRIT_RATING] = "ITEM_MOD_CRIT_RATING_SHORT",
+	[ITEM_MOD_HIT_RATING] = "ITEM_MOD_HIT_RATING_SHORT",
+	[ITEM_MOD_SPELL_POWER] = "ITEM_MOD_SPELL_POWER_SHORT",
+	[ITEM_MOD_DEFENSE_SKILL_RATING] = "ITEM_MOD_DEFENSE_SKILL_RATING_SHORT",
+	[ITEM_MOD_DODGE_RATING] = "ITEM_MOD_DODGE_RATING_SHORT",
+	[ITEM_MOD_BLOCK_RATING] = "ITEM_MOD_BLOCK_RATING_SHORT",
+	[ITEM_MOD_RESILIENCE_RATING] = "ITEM_MOD_RESILIENCE_RATING_SHORT",
+	[STAT_AP] = "ITEM_MOD_ATTACK_POWER_SHORT",
+	[STAT_MP5] = "ITEM_MOD_POWER_REGEN0_SHORT"
+}
+
+function ns:GetUpgradeStats(key)
+	if type(key) ~= "string" or not GetItemStats then return end
+	local base = self.BaseStats and self.BaseStats[key]
+	local exclude = self.ExcludeStats and self.ExcludeStats[key]
+	local labels = self.FormatStats and self.FormatStats[key]
+	if type(base) ~= "table" or type(exclude) ~= "table" or type(labels) ~= "string" then return end
+	local headings = { strsplit("|", labels) }
+	if #headings < 1 or #headings > 6 or #base ~= #headings or not next(exclude) then return end
+
+	local stats = { fields = {}, excluded = {}, headings = headings }
+	for i = 1, #headings do
+		local field = statKeys[base[i]]
+		if not field or headings[i] == "" then return end
+		stats.fields[i] = field
+	end
+	for _, filter in pairs(exclude) do
+		if filter == STAT_RESIST then
+			for i = 1, 6 do stats.excluded["RESISTANCE" .. i .. "_NAME"] = true end
+		elseif statKeys[filter] then
+			stats.excluded[statKeys[filter]] = true
+		else
+			return
+		end
+	end
+	for _, role in ipairs(upgradeRoles) do
+		if key:sub(-#role) == role then
+			stats.class = key:sub(1, -#role - 1)
+			return stats
+		end
+	end
+end
 
 -- These two tables are necessary to find equivalences between INVTYPEs returned by GetItemInfo and the actual equipment slots.
 -- For instance, the "ranged" slot can contain bows/guns/wans/relics/thrown weapons.
@@ -511,6 +564,8 @@ function ns:OnEnter()
 	GameTooltip:Show();
 end
 
+local menuClass
+
 function ns:OnClick(button)
 	if not self.CharName then return end
 	
@@ -534,8 +589,7 @@ function ns:OnClick(button)
 	
 	if button == "RightButton" then
 		Altoholic.Search:SetCurrentItem( addon:GetIDFromLink(link) ) 		-- item ID of the item to find an upgrade for
-		local _, class = DS:GetCharacterClass(character)
-		Altoholic.Search:SetClass(class)
+		menuClass = select(2, DS:GetCharacterClass(character))
 		
 		ToggleDropDownMenu(1, nil, AltoholicFrameEquipmentRightClickMenu, self:GetName(), 0, -5);
 		return
@@ -561,50 +615,16 @@ function Equipment_RightClickMenu_OnLoad()
 	info.func		= Altoholic.Search.FindEquipmentUpgrade
 	UIDropDownMenu_AddButton(info, 1); 
 	
-	local class = Altoholic.Search:GetClass()
-
-	-- Tank upgrade
-	if (class == CLASS_WARRIOR) or
-		(class == CLASS_DRUID) or
-		(class == CLASS_DEATHKNIGHT) or
-		(class == CLASS_PALADIN) then
-		
-		info.text		= format("%s %s(%s)", L["Find Upgrade"], GREEN, L["Tank"])
-		info.value		= class .. "Tank"
-		info.func		= Altoholic.Search.FindEquipmentUpgrade
-		UIDropDownMenu_AddButton(info, 1); 	
-	end
-	
-	-- DPS upgrade
-	if class then
-		info.text		= format("%s %s(%s)", L["Find Upgrade"], GREEN, L["DPS"])
-		info.value		= class .. "DPS"
-		info.func		= Altoholic.Search.FindEquipmentUpgrade
-		UIDropDownMenu_AddButton(info, 1); 
-	end
-		
-	if class == CLASS_DRUID then
-		info.text		= format("%s %s(%s)", L["Find Upgrade"], GREEN, L["Balance"])
-		info.value		= class .. "Balance"
-		info.func		= Altoholic.Search.FindEquipmentUpgrade
-		UIDropDownMenu_AddButton(info, 1); 
-	elseif class == CLASS_SHAMAN then
-		info.text		= format("%s %s(%s)", L["Find Upgrade"], GREEN, L["Elemental Shaman"])
-		info.value		= class .. "Elemental"
-		info.func		= Altoholic.Search.FindEquipmentUpgrade
-		UIDropDownMenu_AddButton(info, 1); 
-	end
-		
-	-- Heal upgrade
-	if (class == CLASS_PRIEST) or
-		(class == CLASS_SHAMAN) or
-		(class == CLASS_DRUID) or
-		(class == CLASS_PALADIN) then
-		
-		info.text		= format("%s %s(%s)", L["Find Upgrade"], GREEN, L["Heal"])
-		info.value		= class .. "Heal"
-		info.func		= Altoholic.Search.FindEquipmentUpgrade
-		UIDropDownMenu_AddButton(info, 1); 
+	if type(menuClass) == "string" then
+		for _, role in ipairs(upgradeRoles) do
+			local key = menuClass .. role
+			if ns:GetUpgradeStats(key) then
+				local label = role == "Elemental" and L["Elemental Shaman"] or L[role]
+				info.text = format("%s %s(%s)", L["Find Upgrade"], GREEN, label)
+				info.value = key
+				UIDropDownMenu_AddButton(info, 1)
+			end
+		end
 	end
 	
 	-- Close menu item

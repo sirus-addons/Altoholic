@@ -1,7 +1,7 @@
-﻿## Interface: 30300
+﻿## Interface: 50400
 ## Title: DataStore_Talents
 ## Notes: |@Version: 2@|Stores information about character talents
-## Author: Thaoky (EU-Marécages de Zangar)
+## Author: Sirus
 ## Version: 3.3.001
 ## Dependencies: DataStore
 ## OptionalDeps: Ace3

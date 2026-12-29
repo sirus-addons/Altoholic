@@ -91,47 +91,56 @@ local function GetMailTable(character, index)
 end
 
 local function GuildWhisper(player, messageType, ...)
+	if not DataStore:AllowsDataExchange() then return end
 	if DataStore:IsGuildMemberOnline(player) then
 		local serializedData = addon:Serialize(messageType, ...)
-		addon:SendCommMessage(commPrefix, serializedData, "WHISPER", player)
+		DataStore:SendExchange(commPrefix, serializedData, "WHISPER", player)
 	end
 end
 
-local function ReadMailAttachments(mailIndex)
-	-- reads the attachments of a mail that is about to be sent or returned
-	
-	wipe(addon.Attachments)
-	local name, icon, count, link
-	
-	for attachmentIndex = 1, mailIndex and ATTACHMENTS_MAX_RECEIVE or ATTACHMENTS_MAX_SEND do
-		if mailIndex then	-- returned mail
-			name, icon, count = GetInboxItem(mailIndex, attachmentIndex)
-			link = GetInboxItemLink(mailIndex, attachmentIndex)
-		else					-- if there is no index, it's a sent mail
-			name, icon, count = GetSendMailItem(attachmentIndex)
-			link = GetSendMailItemLink(attachmentIndex)
+local pendingMail, mailbox
+
+local function ReadMailAttachments(mailIndex, expected)
+	local attachments = {}
+	for slot = 1, mailIndex and ATTACHMENTS_MAX_RECEIVE or ATTACHMENTS_MAX_SEND do
+		local present, name, icon, count, link
+		if mailIndex then
+			present = C_Mail.HasInboxItem(mailIndex, slot)
+			if present then
+				link = GetInboxItemLink(mailIndex, slot)
+				name, icon, count = GetInboxItem(mailIndex, slot)
+				if link ~= GetInboxItemLink(mailIndex, slot) then return end
+			end
+		else
+			present = C_Mail.HasSendMailItem(slot)
+			if present then
+				link = GetSendMailItemLink(slot)
+				name, icon, count = GetSendMailItem(slot)
+			end
 		end
-		
-		if name then				-- if attachment slot is not empty .. save it
-			table.insert(addon.Attachments, { ["icon"] = icon, ["link"] = link, ["count"] = count } )		
+		if present then
+			if not name or name == "" or not icon or not count or count < 1 or not link or link == "" then return end
+			attachments[#attachments + 1] = { icon = icon, link = link, count = count }
 		end
 	end
+	if mailIndex and #attachments ~= (expected or 0) then return end
+	return attachments
 end
 
-local function SendGuildMail(recipient, subject, body)
+local function SendGuildMail(recipient, subject, body, money, attachments)
+	if money == 0 and body == "" and #attachments == 0 then return end
 	local player = DataStore:GetNameOfMain(recipient)
 	if not player then return end
 		
 	-- this mail is sent to "player", but is for alt  "recipient"
 	GuildWhisper(player, MSG_SENDMAIL_INIT, recipient)
-	if type(addon.Attachments) == "table" then
-		for _, attachment in pairs(addon.Attachments) do
+	if attachments then
+		for _, attachment in pairs(attachments) do
 			GuildWhisper(player, MSG_SENDMAIL_ATTACHMENT, attachment.icon, attachment.link, attachment.count)
 		end
 	end
 		
 	-- .. then save the mail itself + gold if any
-	local money = GetSendMailMoney()
 	if (money > 0) or (strlen(body) > 0) then
 		GuildWhisper(player, MSG_SENDMAIL_BODY, subject, body, money)
 	end
@@ -139,50 +148,30 @@ local function SendGuildMail(recipient, subject, body)
 end
 
 -- *** Scanning functions ***
-local function SaveAttachments(character, index, mailSender, days, wasReturned)
-	-- saves attachments of a given mail index into a given character mailbox
-	
-	for attachmentIndex = 1, ATTACHMENTS_MAX_RECEIVE do
-		local item, mailIcon, itemCount = GetInboxItem(index, attachmentIndex)
-		if item then
-			table.insert(character.Mails, {
-				icon = mailIcon,
-				count = itemCount,
-				link = GetInboxItemLink(index, attachmentIndex),
-				sender = mailSender,
-				lastCheck = time(),
-				daysLeft = days,
-				returned = wasReturned,
-			} )
-		end
-	end
-end
-
-local function ScanMailbox()
+local function ScanMailbox(session)
+	if C_Mail.IsCommandPending() then return end
 	local character = addon.ThisCharacter
-	wipe(character.Mails)
-	
-	local numItems = GetInboxNumItems();
-	if numItems == 0 then
-		return
-	end
-	
-	local cache = character.MailCache
-	-- check the cache, and clean entries that are about to be replaced in the scan
-	for i = #cache, 1, -1 do
-		if cache[i].lastCheck then
-			local age = time() - cache[i].lastCheck
-			
-			if age > 3600 then		-- if older than 1 hour, delete this entry
-				table.remove(cache, i)
-			end
-		end
-	end
-	
+	local numItems, totalItems = GetInboxNumItems()
+	if not numItems or (totalItems and numItems < totalItems and (numItems == 0 or totalItems <= (MAX_INBOX_SIZE or 50))) then return end
+	local snapshot = {}
+	local scanned = time()
 	for i = 1, numItems do
-		local _, stationaryIcon, mailSender, mailSubject, mailMoney, _, days, numAttachments, wasRead, wasReturned = GetInboxHeaderInfo(i);
-		if numAttachments then	-- treat attachments as separate entries
-			SaveAttachments(character, i, mailSender, days, wasReturned)
+		local _, stationaryIcon, mailSender, mailSubject, mailMoney, _, days, numAttachments, wasRead, wasReturned = GetInboxHeaderInfo(i)
+		if not days or not mailMoney then return end
+		local attachments = ReadMailAttachments(i, numAttachments)
+		if not attachments then
+			session.waitingItem = true
+			return
+		end
+		local _, _, sender, subject, money, _, _, count, read, returned = GetInboxHeaderInfo(i)
+		if sender ~= mailSender or subject ~= mailSubject or money ~= mailMoney
+			or count ~= numAttachments or read ~= wasRead or returned ~= wasReturned then return end
+		for _, item in ipairs(attachments) do
+			item.sender = mailSender
+			item.lastCheck = scanned
+			item.daysLeft = days
+			item.returned = wasReturned
+			snapshot[#snapshot + 1] = item
 		end
 
 		local inboxText
@@ -197,66 +186,114 @@ local function ScanMailbox()
 			else
 				mailIcon = stationaryIcon
 			end
-			table.insert(character.Mails, {
+			table.insert(snapshot, {
 				icon = mailIcon,
 				money = mailMoney,
 				text = inboxText,
 				subject = mailSubject,
 				sender = mailSender,
-				lastCheck = time(),
+				lastCheck = scanned,
 				daysLeft = days,
 				returned = wasReturned,
 			} )
 		end
 	end
 	
-	-- show mails with the lowest expiry first
-	table.sort(character.Mails, function(a, b) return a.daysLeft < b.daysLeft end)
+	local current, total = GetInboxNumItems()
+	if mailbox ~= session or session.changed or current ~= numItems or total ~= totalItems
+		or C_Mail.IsCommandPending() then return end
+	table.sort(snapshot, function(a, b) return a.daysLeft < b.daysLeft end)
+	wipe(character.Mails)
+	for i, entry in ipairs(snapshot) do character.Mails[i] = entry end
+	character.lastUpdate = scanned
+	local cache = character.MailCache
+	for i = #cache, 1, -1 do
+		if cache[i].lastCheck and scanned - cache[i].lastCheck > 3600 then
+			table.remove(cache, i)
+		end
+	end
+	return true
 end
 
 
 -- *** Event Handlers ***
-local function OnBagUpdate(event, bag)
-	if addon.isOpen then	-- if a bag is updated while the mailbox is opened, this means an attachment has been taken.
-		ScanMailbox()		-- I could not hook TakeInboxItem because mailbox content is not updated yet
+local OnMailInboxUpdate
+
+local function RetryMailbox(reset)
+	local session = mailbox
+	if not session or not session.pending or session.timer then return end
+	if reset then session.retries = 0 end
+	if session.retries >= 4 then return end
+	session.retries = session.retries + 1
+	session.timer = C_Timer.NewTimer(0.25, function()
+		session.timer = nil
+		if mailbox == session and session.pending then OnMailInboxUpdate() end
+	end)
+end
+
+OnMailInboxUpdate = function(event)
+	local session = mailbox
+	if not session or (event == "BAG_UPDATE" and not session.pending) then return end
+	if session.scanning then
+		session.changed = true
+		return
+	end
+	if event == "MAIL_INBOX_UPDATE" then session.retries = 0 end
+	session.scanning, session.changed, session.waitingItem = true, nil, nil
+	session.pending = not ScanMailbox(session)
+	session.scanning = nil
+	if mailbox ~= session then return end
+	if session.pending then
+		RetryMailbox()
+	else
+		addon:SendMessage("DATASTORE_MAILS_UPDATED", DataStore:GetCharacter())
 	end
 end
 
-local function OnMailInboxUpdate()
-	-- process only one occurence of the event, right after MAIL_SHOW
-	addon:UnregisterEvent("MAIL_INBOX_UPDATE")
-	ScanMailbox()
+local function StopMailbox()
+	if mailbox and mailbox.timer then mailbox.timer:Cancel() end
+	mailbox, pendingMail, addon.isOpen = nil, nil, nil
+	if addon.Attachments then wipe(addon.Attachments) end
+	addon:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
 end
 
 local function OnMailSendInfoUpdate()
-	ReadMailAttachments()
+	if not mailbox then return end
+	local attachments = ReadMailAttachments()
+	mailbox.waitingSend = not attachments
+	addon.Attachments = attachments or {}
+end
+
+local function OnItemInfoReceived()
+	if mailbox and mailbox.waitingSend then OnMailSendInfoUpdate() end
+	if mailbox and mailbox.waitingItem then RetryMailbox(true) end
 end
 
 local function OnMailClosed()
-	addon.isOpen = nil
+	StopMailbox()
 	addon:UnregisterEvent("MAIL_CLOSED")
-	ScanMailbox()
+	addon:UnregisterEvent("MAIL_INBOX_UPDATE")
 	
 	local character = addon.ThisCharacter
-	character.lastUpdate = time()
 	character.lastVisitDate = date("%Y/%m/%d %H:%M")
 	
 	addon:UnregisterEvent("MAIL_SEND_INFO_UPDATE")
-	wipe(addon.Attachments)
 end
 
-local function OnMailShow()
+local function OnMailShow(event)
 	-- the event may be triggered multiple times, exit if the mailbox is already open
 	if addon.isOpen then return end	
 	
-	CheckInbox()
 	addon:RegisterEvent("MAIL_CLOSED", OnMailClosed)
 	addon:RegisterEvent("MAIL_INBOX_UPDATE", OnMailInboxUpdate)
 	addon:RegisterEvent("MAIL_SEND_INFO_UPDATE", OnMailSendInfoUpdate)
+	addon:RegisterEvent("GET_ITEM_INFO_RECEIVED", OnItemInfoReceived)
 
 	-- create a temporary table to hold the attachments that will be sent, keep it local since the event is rare
-	addon.Attachments = addon.Attachments or {}
+	mailbox = { retries = 0 }
 	addon.isOpen = true
+	OnMailSendInfoUpdate()
+	if not event or (GetInboxNumItems() or 0) > 0 then OnMailInboxUpdate("MAIL_INBOX_UPDATE") end
 end
 
 -- ** Mixins **
@@ -323,7 +360,7 @@ local function _GetMailSubject(character, index)
 	local link = data.link
 	if link then
 		local id = GetIDFromLink(link)
-		name = GetItemInfo(id)
+		if id then name = GetItemInfo(id) end
 	end
 	return name
 end
@@ -383,34 +420,82 @@ local PublicMethods = {
 }
 
 -- *** Guild Comm ***
-local guildMailRecipient			-- name of the alt who receives a mail from a guildmate
-local guildMailRecipientKey		-- key of the alt who receives a mail from a guildmate
+local incoming = {}
+
+local function CancelMailExchange()
+	wipe(incoming)
+	if pendingMail then pendingMail.share = false end
+end
+
+local function GetIncoming(sender)
+	local transfer = incoming[sender]
+	if transfer and GetTime() - transfer.started <= 60 then return transfer end
+	incoming[sender] = nil
+end
 
 local GuildCommCallbacks = {
 	[MSG_SENDMAIL_INIT] = function(sender, recipient)
-			guildMailRecipient = recipient
-			guildMailRecipientKey = format("%s.%s.%s", THIS_ACCOUNT, GetRealmName(), recipient)
-		end,
+		incoming[sender] = nil
+		if type(recipient) ~= "string" or recipient == "" then return end
+		local key = DataStore:GetCharacter(recipient)
+		if key then
+			incoming[sender] = { key = key, recipient = recipient, started = GetTime(), attachments = {} }
+		end
+	end,
 	[MSG_SENDMAIL_END] = function(sender)
-			if guildMailRecipient then
-				addon:SendMessage("DATASTORE_GUILD_MAIL_RECEIVED", sender, guildMailRecipient)
-			end
-			guildMailRecipient = nil
-			guildMailRecipientKey = nil
-		end,
+		local transfer = GetIncoming(sender)
+		if not transfer then return end
+		incoming[sender] = nil
+		if not transfer.body and #transfer.attachments == 0 then return end
+		if DataStore:GetCharacter(transfer.recipient) ~= transfer.key then return end
+		local data = addon.Characters[transfer.key]
+		for _, item in ipairs(transfer.attachments) do
+			_SaveMailAttachmentToCache(data, item.icon, item.link, item.count, sender)
+		end
+		if transfer.body then
+			_SaveMailToCache(data, transfer.money, transfer.body, transfer.subject, sender)
+		end
+		data.lastUpdate = data.lastUpdate or 0
+		addon:SendMessage("DATASTORE_MAILS_UPDATED", transfer.key)
+		addon:SendMessage("DATASTORE_GUILD_MAIL_RECEIVED", sender, transfer.recipient)
+	end,
 	[MSG_SENDMAIL_ATTACHMENT] = function(sender, icon, link, count)
-			local recipientTable = addon.db.global.Characters[guildMailRecipientKey]
-			if recipientTable then
-				_SaveMailAttachmentToCache(recipientTable, icon, link, count, sender)
-			end
-		end,
+		local transfer = GetIncoming(sender)
+		if not transfer then return end
+		local items = transfer.attachments
+		if #items >= ATTACHMENTS_MAX_RECEIVE or (type(icon) ~= "string" and type(icon) ~= "number")
+			or type(link) ~= "string" or (GetIDFromLink(link) or 0) <= 0
+			or type(count) ~= "number" or count < 1 or count % 1 ~= 0 then
+			incoming[sender] = nil
+			return
+		end
+		items[#items + 1] = { icon = icon, link = link, count = count }
+	end,
 	[MSG_SENDMAIL_BODY] = function(sender, subject, body, money)
-			local recipientTable = addon.db.global.Characters[guildMailRecipientKey]
-			if recipientTable then
-				_SaveMailToCache(recipientTable, money, body, subject, sender)
-			end
-		end,
+		local transfer = GetIncoming(sender)
+		if not transfer then return end
+		if transfer.body or (subject and type(subject) ~= "string") or type(body) ~= "string"
+			or type(money) ~= "number" or money < 0 or money % 1 ~= 0 then
+			incoming[sender] = nil
+			return
+		end
+		transfer.subject, transfer.body, transfer.money = subject, body, money
+	end,
 }
+
+local function OnGuildMemberOffline(event, sender)
+	if sender then incoming[sender] = nil end
+end
+
+local function ReceiveGuildMail(prefix, data, channel, sender)
+	if channel ~= "WHISPER" or not sender then return end
+	if not DataStore:IsGuildMemberOnline(sender) then
+		incoming[sender] = nil
+		return
+	end
+	local handler = DataStore:GetGuildCommHandler()
+	handler(prefix, data, channel, sender)
+end
 
 local function CheckExpiries()
 	local allAccounts = GetOption("CheckMailExpiryAllAccounts")
@@ -458,133 +543,117 @@ function addon:OnInitialize()
 	DataStore:SetCharacterBasedMethod("SaveMailToCache")
 	DataStore:SetCharacterBasedMethod("SaveMailAttachmentToCache")
 	
-	addon:RegisterComm(commPrefix, DataStore:GetGuildCommHandler())
+	addon:SetupOptions()
+end
+
+local function OnMailSendSuccess(event)
+	RetryMailbox(true)
+	local mail = pendingMail
+	if not mail or mail.session ~= mailbox or (event == "MAIL_SEND_SUCCESS" and mail.returned) then return end
+	pendingMail = nil
+	local recipient, subject, body = mail.recipient, mail.subject, mail.body
+	for name, key in pairs(DataStore:GetCharacters()) do
+		if strlower(name) == strlower(recipient) then
+			local character = addon.db.global.Characters[key]
+			for _, attachment in ipairs(mail.attachments) do
+				table.insert(character.Mails, {
+					icon = attachment.icon,
+					link = attachment.link,
+					count = attachment.count,
+					sender = UnitName("player"),
+					lastCheck = time(),
+					daysLeft = MAIL_EXPIRY,
+					returned = mail.returned,
+				})
+			end
+			if mail.money > 0 or body ~= "" then
+				table.insert(character.Mails, {
+					money = mail.money,
+					icon = mail.money > 0 and ICON_COIN or ICON_NOTE,
+					text = body,
+					subject = subject,
+					sender = UnitName("player"),
+					lastCheck = time(),
+					daysLeft = MAIL_EXPIRY,
+					returned = mail.returned,
+				})
+			end
+			character.lastUpdate = time()
+			table.sort(character.Mails, function(a, b) return a.daysLeft < b.daysLeft end)
+			addon:SendMessage("DATASTORE_MAILS_UPDATED", key)
+			return
+		end
+	end
+	if mail.share and DataStore:AllowsDataExchange() then
+		SendGuildMail(recipient, subject, mail.returned and "" or body, mail.returned and 0 or mail.money, mail.attachments)
+	end
+end
+
+local function OnMailFailed()
+	RetryMailbox(true)
+	pendingMail = nil
+end
+
+local function OnMailSuccess()
+	if pendingMail and pendingMail.returned then OnMailSendSuccess() else RetryMailbox(true) end
 end
 
 function addon:OnEnable()
+	addon:RegisterComm(commPrefix, ReceiveGuildMail)
+	addon:RegisterMessage("DATASTORE_EXCHANGE_STOPPED", CancelMailExchange)
+	addon:RegisterMessage("DATASTORE_GUILD_MEMBER_OFFLINE", OnGuildMemberOffline)
 	addon:RegisterEvent("MAIL_SHOW", OnMailShow)
-	addon:RegisterEvent("BAG_UPDATE", OnBagUpdate)
+	addon:RegisterEvent("MAIL_SEND_SUCCESS", OnMailSendSuccess)
+	addon:RegisterEvent("MAIL_SUCCESS", OnMailSuccess)
+	addon:RegisterEvent("MAIL_FAILED", OnMailFailed)
+	addon:RegisterEvent("BAG_UPDATE", OnMailInboxUpdate)
 	
-	addon:SetupOptions()
+	if MailFrame and MailFrame:IsShown() then OnMailShow() end
 	if GetOption("CheckMailExpiry") == 1 then
-		addon:ScheduleTimer(CheckExpiries, 5)	-- check mail expiries 5 seconds later, to decrease the load at startup
+		addon:ScheduleTimer(CheckExpiries, 5)
 	end
 end
 
 function addon:OnDisable()
+	CancelMailExchange()
+	StopMailbox()
 	addon:UnregisterEvent("MAIL_SHOW")
+	addon:UnregisterEvent("MAIL_SEND_SUCCESS")
+	addon:UnregisterEvent("MAIL_SUCCESS")
+	addon:UnregisterEvent("MAIL_FAILED")
+	addon:UnregisterEvent("MAIL_CLOSED")
+	addon:UnregisterEvent("MAIL_INBOX_UPDATE")
+	addon:UnregisterEvent("MAIL_SEND_INFO_UPDATE")
 	addon:UnregisterEvent("BAG_UPDATE")
 end
 
 
 -- *** Hooks ***
 
-local Orig_SendMail = SendMail
+hooksecurefunc("SendMail", function(recipient, subject, body)
+	pendingMail = nil
+	if not mailbox or not recipient then return end
+	if mailbox.waitingSend then OnMailSendInfoUpdate() end
+	if mailbox.waitingSend then return end
+	pendingMail = {
+		session = mailbox, share = DataStore:AllowsDataExchange(),
+		recipient = recipient, subject = subject, body = body or "",
+		money = GetSendMailMoney() or 0, attachments = addon.Attachments,
+	}
+	addon.Attachments = {}
+end)
 
-function SendMail(recipient, subject, body, ...)
-	-- this function takes care of saving mails sent to alts directly into their mailbox, so that client addons don't have to take care about it
-	local isRecipientAnAlt
-	
-	for characterName, characterKey in pairs(DataStore:GetCharacters()) do		-- browse alts on current realm
-		if strlower(characterName) == strlower(recipient) then						-- if recipient is a known alt ..
-			local character = addon.db.global.Characters[characterKey]
-			
-			for k, v in pairs(addon.Attachments) do		--  .. save attachments into his mailbox
-				table.insert(character.Mails, {				-- not in the mail cache, since they arrive directly in an alt's mailbox
-					icon = v.icon,
-					link = v.link,
-					count = v.count,
-					sender = UnitName("player"),
-					lastCheck = time(),
-					daysLeft = MAIL_EXPIRY,
-				} )
-			end
-			
-			-- .. then save the mail itself + gold if any
-			local moneySent = GetSendMailMoney()
-			if (moneySent > 0) or (strlen(body) > 0) then
-				local mailIcon
-				if moneySent > 0 then
-					mailIcon = ICON_COIN
-				else
-					mailIcon = ICON_NOTE
-				end
-				table.insert(character.Mails, {
-					money = moneySent,
-					icon = mailIcon,
-					text = body,
-					subject = subject,
-					sender = UnitName("player"),
-					lastCheck = time(),
-					daysLeft = MAIL_EXPIRY,
-				} )
-			end
-			
-			-- if the alt has never checked his mail before, this value won't be correct, so set it to make sure expiry returns proper results.
-			character.lastUpdate = time()
-			
-			table.sort(character.Mails, function(a, b)		-- show mails with the lowest expiry first
-				return a.daysLeft < b.daysLeft
-			end)
-			
-			isRecipientAnAlt = true
-			break
-		end
-	end
-	
-	if not isRecipientAnAlt then	-- if recipient is not an alt, maybe it's a guildmate
-		SendGuildMail(recipient, subject, body)
-	end
-		
-	Orig_SendMail(recipient, subject, body, ...)
-end
-
-local Orig_ReturnInboxItem = ReturnInboxItem
-
-function ReturnInboxItem(index, ...)
-	local _, stationaryIcon, mailSender, mailSubject, mailMoney, _, _, numAttachments = GetInboxHeaderInfo(index)
-	local isRecipientAnAlt
-
-	local inboxText = ""
-	
-	for characterName, characterKey in pairs(DataStore:GetCharacters()) do		-- browse alts on current realm
-		if strlower(characterName) == strlower(mailSender) then						-- if recipient is a known alt ..
-			local character = addon.db.global.Characters[characterKey]
-
-			if numAttachments then	-- treat attachments as separate entries
-				SaveAttachments(character, index, UnitName("player"), MAIL_EXPIRY, true)
-			end
-
-			inboxText = GetInboxText(index)		-- this marks the mail as read, no problem here since the mail is returned anyway
-			
-			if (mailMoney > 0) or inboxText then			-- if there's money or text .. save the entry
-				local mailIcon
-				if mailMoney > 0 then
-					mailIcon = ICON_COIN
-				else
-					mailIcon = stationaryIcon
-				end
-				table.insert(character.Mails, {
-					icon = mailIcon,
-					money = mailMoney,
-					text = inboxText,
-					subject = mailSubject,
-					sender = UnitName("player"),
-					lastCheck = time(),
-					daysLeft = MAIL_EXPIRY,
-					returned = true,				-- this is the mail we're returning, so true
-				} )
-			end
-			
-			isRecipientAnAlt = true
-			break
-		end
-	end
-	
-	if not isRecipientAnAlt then	-- if recipient is not an alt, maybe it's a guildmate
-		ReadMailAttachments(index)
-		SendGuildMail(mailSender, mailSubject, inboxText)
-	end
-
-	Orig_ReturnInboxItem(index, ...)
-end
+hooksecurefunc("ReturnInboxItem", function(index)
+	pendingMail = nil
+	if not mailbox then return end
+	local _, _, sender, subject, money, _, _, count, wasRead = GetInboxHeaderInfo(index)
+	if not sender then return end
+	local attachments = ReadMailAttachments(index, count)
+	if not attachments then return end
+	pendingMail = {
+		session = mailbox, share = DataStore:AllowsDataExchange(),
+		recipient = sender, subject = subject, money = money or 0, returned = true,
+		attachments = attachments,
+		body = wasRead and GetOption("ScanMailBody") == 1 and GetInboxText(index) or "",
+	}
+end)

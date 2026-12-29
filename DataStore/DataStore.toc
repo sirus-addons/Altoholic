@@ -1,7 +1,7 @@
-﻿## Interface: 30300
+﻿## Interface: 50400
 ## Title: DataStore
 ## Notes: |@Version: 2@|Main DataStore Module
-## Author: Thaoky (EU-Marécages de Zangar)
+## Author: Sirus
 ## Version: 3.3.001
 ## OptionalDeps: Ace3, LibAboutPanel 
 ## SavedVariables: DataStoreDB

@@ -202,7 +202,7 @@ function ns:OnEnter(frame)
 	elseif id == 4 then
 		skillName = GetSpellInfo(3273)		-- First Aid
 	elseif id == 5 then
-		skillName = GetSpellInfo(24303)	-- Fishing
+		skillName = GetSpellInfo(7733)
 	elseif id == 6 then
 		skillName = L["Riding"]
 	elseif id == 8 then
@@ -211,6 +211,7 @@ function ns:OnEnter(frame)
 		skillName = Characters:GetField(line, "skillName4")
 	end
 
+	if id ~= 7 and (not skillName or skillName == "") then return end
 	local DS = DataStore
 	local character = DS:GetCharacter(Characters:GetInfo(line))
 	local curRank, maxRank = DS:GetSkillInfo(character, skillName)

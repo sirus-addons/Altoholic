@@ -1,7 +1,7 @@
-﻿## Interface: 30300
+﻿## Interface: 50400
 ## Title: DataStore_Currencies
 ## Notes: |@Version: 2@|Stores information about character currencies
-## Author: Thaoky (EU-Marécages de Zangar)
+## Author: Sirus
 ## Version: 3.3.001
 ## Dependencies: DataStore
 ## OptionalDeps: Ace3

@@ -51,13 +51,32 @@ local function SortByPlayer(a, b)
 	end
 end
 
+local function GetPrice(bid, buyout)
+	if bid and bid > 0 then return bid end
+	if buyout and buyout > 0 then return buyout end
+end
+
+local function GetPriceText(bid, buyout)
+	local price = GetPrice(bid, buyout)
+	if not price then return L["N/A"] end
+	local text = addon:GetMoneyString(price)
+	if not bid or bid <= 0 then return GREEN .. BUYOUT .. ": " .. text end
+	if listType == "Bids" then text = ORANGE .. CURRENT_BID .. ": " .. text end
+	if buyout and buyout > 0 then
+		text = text .. "\n" .. GREEN .. BUYOUT .. ": " .. addon:GetMoneyString(buyout)
+	end
+	return text
+end
+
 local function SortByPrice(a, b)
-	-- sort by owner (for bids), or highBidder (for auctions), both the 4th return value
 	local DS = DataStore
 	local character = addon.Tabs.Characters:GetCurrent()
-	
-	local _, _, _, _, _, priceA = DS:GetAuctionHouseItemInfo(character, listType, a)
-	local _, _, _, _, _, priceB = DS:GetAuctionHouseItemInfo(character, listType, b)
+	local _, _, _, _, bidA, buyoutA = DS:GetAuctionHouseItemInfo(character, listType, a)
+	local _, _, _, _, bidB, buyoutB = DS:GetAuctionHouseItemInfo(character, listType, b)
+	local priceA, priceB = GetPrice(bidA, buyoutA), GetPrice(bidB, buyoutB)
+	if priceA == priceB then return a < b end
+	if not priceA then return false end
+	if not priceB then return true end
 
 	if viewSortOrder then
 		return priceA < priceB
@@ -70,7 +89,7 @@ local PrimaryLevelSort = {	-- sort functions for the mains
 	["name"] = SortByName,
 	["owner"] = SortByPlayer,
 	["highBidder"] = SortByPlayer,
-	["buyoutPrice"] = SortByPrice,
+	["price"] = SortByPrice,
 }
 
 local function BuildView()
@@ -104,6 +123,7 @@ local ns = addon.AuctionHouse		-- ns = namespace
 local updateHandler
 
 function ns:Update()
+	if not listType then return end
 	if not isViewValid then
 		BuildView()
 	end
@@ -116,16 +136,21 @@ function ns:SetUpdateHandler(h)
 end
 
 function ns:SetListType(list)
+	if list ~= "Auctions" and list ~= "Bids" then return end
+	local changed = listType ~= list
 	listType = list
 	isViewValid = nil
 	ns:SetUpdateHandler("Update"..list)
+	if changed then
+		FauxScrollFrame_SetOffset(AltoholicFrameAuctionsScrollFrame, 0)
+		AltoholicFrameAuctionsScrollFrameScrollBar:SetValue(0)
+	end
 end
 
-function ns:Sort(self, field, AHType)
+function ns:Sort(button, field, AHType)
+	if not listType or (AHType and AHType ~= listType) or not PrimaryLevelSort[field] then return end
 	viewSortField = field
-	viewSortOrder = self.ascendingSort
-	
-	ns:SetListType(AHType)
+	viewSortOrder = button.ascendingSort
 	ns:InvalidateView()
 end
 
@@ -145,7 +170,7 @@ function ns:UpdateAuctions()
 
 	local DS = DataStore
 	local character = addon.Tabs.Characters:GetCurrent()
-	local lastVisit = DS:GetAuctionHouseLastVisit(character)
+	local lastVisit = DS:GetAuctionHouseLastVisit(character) or 0
 	
 	if lastVisit ~= 0 then
 		local localDate = format(L["Last visit: %s by %s"], GREEN..date("%d.%m.%Y", lastVisit)..WHITE, GREEN..player)
@@ -197,8 +222,7 @@ function ns:UpdateAuctions()
 			bidder = (highBidder and highBidder ~= "") and WHITE .. highBidder or RED .. NO_BIDS
 			_G[ entry..i.."HighBidder" ]:SetText(bidder)
 			
-			_G[ entry..i.."Price" ]:SetText(addon:GetMoneyString(startPrice) .. "\n"  
-					.. GREEN .. BUYOUT .. ": " ..  addon:GetMoneyString(buyoutPrice))
+			_G[ entry..i.."Price" ]:SetText(GetPriceText(startPrice, buyoutPrice))
 			_G[ entry..i.."ItemIconTexture" ]:SetTexture(GetItemIcon(itemID));
 			if count and count > 1 then
 				_G[ entry..i.."ItemCount" ]:SetText(count)
@@ -230,7 +254,7 @@ function ns:UpdateBids()
 	local DS = DataStore
 	local character = addon.Tabs.Characters:GetCurrent()
 	
-	local lastVisit = DS:GetAuctionHouseLastVisit(character)
+	local lastVisit = DS:GetAuctionHouseLastVisit(character) or 0
 	
 	if lastVisit ~= 0 then
 		local localDate = format(L["Last visit: %s by %s"], GREEN..date("%d.%m.%Y", lastVisit)..WHITE, GREEN..player)
@@ -268,17 +292,18 @@ function ns:UpdateBids()
 			itemRarity = itemRarity or 1
 			_G[ entry..i.."Name" ]:SetText(select(4, GetItemQualityColor(itemRarity)) .. itemName)
 			
+			if not timeLeft or timeLeft < 1 or timeLeft > 4 then timeLeft = 1 end
 			_G[ entry..i.."TimeLeft" ]:SetText( TEAL .. _G["AUCTION_TIME_LEFT"..timeLeft] 
 								.. " (" .. _G["AUCTION_TIME_LEFT"..timeLeft .. "_DETAIL"] .. ")")
 			
+			ownerName = ownerName or ""
 			if isGoblin then
 				_G[ entry..i.."HighBidder" ]:SetText(L["Goblin AH"] .. "\n" .. WHITE .. ownerName)
 			else
 				_G[ entry..i.."HighBidder" ]:SetText(WHITE .. ownerName)
 			end
 			
-			_G[ entry..i.."Price" ]:SetText(ORANGE .. CURRENT_BID .. ": " .. addon:GetMoneyString(bidPrice) .. "\n"  
-					.. GREEN .. BUYOUT .. ": " ..  addon:GetMoneyString(buyoutPrice))
+			_G[ entry..i.."Price" ]:SetText(GetPriceText(bidPrice, buyoutPrice))
 			_G[ entry..i.."ItemIconTexture" ]:SetTexture(GetItemIcon(itemID));
 			if count and count > 1 then
 				_G[ entry..i.."ItemCount" ]:SetText(count)
@@ -374,42 +399,3 @@ function ns:RightClickMenu_OnLoad()
 	info.notCheckable = 1
 	UIDropDownMenu_AddButton(info, 1)
 end
-
-
--- *** EVENT HANDLERS ***
-local function OnClose()
-	addon:UnregisterEvent("AUCTION_HOUSE_CLOSED")
-	ns:InvalidateView()
-end
-
-function ns:OnShow()
-	addon:RegisterEvent("AUCTION_HOUSE_CLOSED", OnClose)
-	
-	-- do not activate now, requires a few changes, and certainly the implementation of DataStore_Crafts
-	-- if not self.Orig_AuctionFrameBrowse_Update then
-		-- self.Orig_AuctionFrameBrowse_Update = AuctionFrameBrowse_Update
-		-- AuctionFrameBrowse_Update = addon.AuctionHouse.BrowseUpdateHook
-	-- end
-end
-
--- function addon.AuctionHouse.BrowseUpdateHook()
-	-- local self = addon.AuctionHouse
-	-- self.Orig_AuctionFrameBrowse_Update()		-- Let default stuff happen first ..
-	
-	-- local offset = FauxScrollFrame_GetOffset(BrowseScrollFrame)
-	-- local link
-	-- for i = 1, NUM_BROWSE_TO_DISPLAY do			-- NUM_BROWSE_TO_DISPLAY = 8;
-		-- link = GetAuctionItemLink("list", i+offset)
-		-- if link then		-- if there's a valid item link in this slot ..
-			-- local itemID = addon:GetIDFromLink(link)
-			-- local _, _, _, _, _, itemType = GetItemInfo(itemID)
-			-- if itemType == BI["Recipe"] then		-- is it a recipe ?
-				-- local tex = _G["BrowseButton" .. i .. "ItemIconTexture"]
---				tex:SetVertexColor(1, 0, 0)
---				DEFAULT_CHAT_FRAME:AddMessage("found !")
-			-- end
-		-- end
-	-- end
--- end
-
-

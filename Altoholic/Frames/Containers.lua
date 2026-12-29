@@ -121,9 +121,14 @@ local function UpdateSpread()
 			local containerIcon, _, containerSize = DS:GetContainerInfo(character, containerID)
 			
 			local itemName = entry..i .. "Item1";
-			
+			local itemButton = _G[itemName]
+			itemButton.id, itemButton.link = nil, nil
+			itemButton.startTime, itemButton.duration = nil, nil
+			if itemButton.border then itemButton.border:Hide() end
+			_G[itemName .. "IconTexture"]:SetDesaturated(0)
+			CooldownFrame_SetTimer(_G[itemName .. "Cooldown"], 0, 0, 0)
+
 			if bagIndices[line].from == 1 then		-- if this is the first line for this bag .. draw bag icon
-				local itemButton = _G[itemName];	
 				if containerIcon then
 					Altoholic:SetItemButtonTexture(itemName, containerIcon);
 				else		-- will be nill for bag 100
@@ -136,11 +141,10 @@ local function UpdateSpread()
 					local id = self:GetID()
 					GameTooltip:SetOwner(self, "ANCHOR_LEFT");
 					if id == -2 then
-						GameTooltip:AddLine(KEYRING,1,1,1);
-						GameTooltip:AddLine(L["32 Keys Max"],1,1,1);
+						GameTooltip:AddLine(format(CONTAINER_SLOTS, containerSize, KEYRING),1,1,1);
 					elseif id == 0 then
 						GameTooltip:AddLine(BACKPACK_TOOLTIP,1,1,1);
-						GameTooltip:AddLine(format(CONTAINER_SLOTS, 16, BAGSLOT),1,1,1);
+						GameTooltip:AddLine(format(CONTAINER_SLOTS, containerSize, BAGSLOT),1,1,1);
 						
 					elseif id == 100 then
 						GameTooltip:AddLine(L["Bank"],0.5,0.5,1);
@@ -279,11 +283,11 @@ local function UpdateAllInOne()
 	end
 
 	local DS = DataStore
-	for _, containerID in pairs(containerList) do
+	for _, containerID in ipairs(containerList) do
 		local container = DS:GetContainer(character, containerID)
 		local _, _, containerSize = DS:GetContainerInfo(character, containerID)
 
-		for slotID = 1, containerSize do
+		for slotID = 1, containerSize or 0 do
 			local itemID, itemLink, itemCount = DS:GetSlotInfo(container, slotID)
 			if itemID then
 				currentSlotIndex = currentSlotIndex + 1
@@ -309,6 +313,7 @@ local function UpdateAllInOne()
 						end
 					end
 					
+					if j == 1 then itemButton:SetID(0) end
 					itemButton.id = itemID
 					itemButton.link = itemLink
 					itemButton:SetScript("OnEnter", function(self) 
@@ -383,10 +388,11 @@ function ns:SetView(view)
 	if mod(view, 2) ~= 0 then	-- not an all-in-one view
 		ns.Update = UpdateSpread
 		ns:UpdateCache()
-		FauxScrollFrame_SetOffset( AltoholicFrameContainersScrollFrame, 0)
 	else
 		ns.Update = UpdateAllInOne
 	end
+	FauxScrollFrame_SetOffset(AltoholicFrameContainersScrollFrame, 0)
+	AltoholicFrameContainersScrollFrameScrollBar:SetValue(0)
 end
 
 function ns:UpdateCache()
@@ -416,26 +422,33 @@ function ns:UpdateCache()
 	end
 	
 	if mode ~= BANKONLY then
-		UpdateBagIndices(-2, 32)		-- KeyRing
+		UpdateBagIndices(-2, DS:GetContainerSize(character, -2) or 0)
 	end
 	
 	if mode ~= BAGSONLY then
-		if DS:GetContainer(character, 100) then 	-- if bank hasn't been visited yet, exit
-			UpdateBagIndices(100, 28)
-		end
+		UpdateBagIndices(100, DS:GetContainerSize(character, 100) or 0)
 		if REAGENTBANK_CONTAINER then
 			UpdateBagIndices(REAGENTBANK_CONTAINER, DS:GetContainerSize(character, REAGENTBANK_CONTAINER) or 0)
 		end
 	end
 end
 
--- *** EVENT HANDLERS ***
+local pendingUpdate
+
+function ns.OnBankUpdate()
+	if pendingUpdate or not ns.Update or not AltoholicFrameContainers:IsShown() then return end
+	pendingUpdate = C_Timer.NewTimer(0.05, function()
+		pendingUpdate = nil
+		if not addon:IsEnabled() or not AltoholicFrameContainers:IsShown() then return end
+		local key = addon.Tabs.Characters:GetCurrent()
+		if not key or key ~= DataStore:GetCharacter() then return end
+		local mode = UIDropDownMenu_GetSelectedValue(AltoholicFrameContainers_SelectContainerView)
+		if mode == BAGSONLY or mode == BAGSONLY_ALLINONE then return end
+		if ns.Update == UpdateSpread then ns:UpdateCache() end
+		ns:Update()
+	end)
+end
+
 function ns:OnBagUpdate(bag)
 	addon:RefreshTooltip()
-
-	if DataStore:IsMailBoxOpen() and AltoholicFrameMail:IsVisible() then	
-		-- if a bag is updated while the mailbox is opened, this means an attachment has been taken.
-		addon.Mail:BuildView()
-		addon.Mail:Update()
-	end
 end

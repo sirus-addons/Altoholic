@@ -86,7 +86,7 @@ function ns:LoadGuild(account, realm, name)
 	end
 	
 	AltoGuildBank:Hide()
-	for i = 1, 6 do
+	for i = 1, MAX_GUILDBANK_TABS do
 		_G[ "AltoholicTabGuildBankMenuItem"..i ]:UnlockHighlight();
 		
 		local name = DataStore:GetGuildBankTabName(guild, i)
@@ -121,7 +121,7 @@ local function DeleteGuild_MsgBox_Handler(self, button, guildKey)
 	local guild = addon:GetGuild(guildName, realm, account)
 	wipe(guild)
 	
-	for i=1, 6 do
+	for i=1, MAX_GUILDBANK_TABS do
 		_G[ "AltoholicTabGuildBankMenuItem"..i ]:Hide()
 	end
 	

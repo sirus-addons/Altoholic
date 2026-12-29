@@ -47,12 +47,11 @@ local function GetUsedTokens(header)
 	local DS = DataStore
 	
 	local tokens = {}
-	local useData				-- use data for a specific header or not
-
-	for _, character in pairs(DS:GetCharacters(realm, account)) do	-- all alts on this realm
+	for _, character in pairs(DS:GetCharacters(realm, account)) do
+		local useData
 		local num = DS:GetNumCurrencies(character) or 0
 		for i = 1, num do
-			local isHeader, name, _, itemID = DS:GetCurrencyInfo(character, i)
+			local isHeader, name, _, itemID, icon = DS:GetCurrencyInfo(character, i)
 			if isHeader then
 				if name == header then		-- the header we're searching for, set the flag
 					useData = true
@@ -62,7 +61,7 @@ local function GetUsedTokens(header)
 			else
 				if useData then		-- mark it as used
 					tokens[name] = true
-					tokenTextures[name] = GetItemIcon(itemID)
+					tokenTextures[name] = icon or (itemID and itemID > 0 and GetItemIcon(itemID)) or tokenTextures[name]
 				end
 			end
 		end
@@ -180,7 +179,7 @@ function ns:Init()
 	currentTokenType = headers[1]
 
 	local f = AltoholicFrameCurrencies_SelectCurrencies
-	UIDropDownMenu_SetText(f, currentTokenType)
+	UIDropDownMenu_SetText(f, currentTokenType or EMPTY)
 	UIDropDownMenu_Initialize(f, DropDown_Initialize)
 	
 	usedTokens = GetUsedTokens(currentTokenType)

@@ -102,77 +102,47 @@ function addon:OnInitialize()
 	DataStore:SetCharacterBasedMethod("GetRidingRank")
 end
 	
+local ridingSpells = { 33388, 33391, 34090, 34091 }
+
+local function ScanSkills()
+	local professions = DataStore:GetProfessionList()
+	if not professions then return end
+
+	local skills = addon.ThisCharacter.Skills
+	local primary, secondary = skills[L["Professions"]], skills[L["Secondary Skills"]]
+	wipe(primary)
+	for _, spellID in ipairs({ 2550, 3273, 7733, 78670 }) do
+		local name = GetSpellInfo(spellID)
+		if name then secondary[name] = nil end
+	end
+	for _, profession in ipairs(professions) do
+		local skillsByType = profession.primary and primary or secondary
+		skillsByType[profession.name] = profession.rank .. "|" .. profession.maxRank
+	end
+
+	for i = #ridingSpells, 1, -1 do
+		if IsSpellKnown(ridingSpells[i]) then
+			secondary[L["Riding"]] = (i * 75) .. "|" .. (i * 75)
+			break
+		end
+	end
+	addon.ThisCharacter.lastUpdate = time()
+end
+
 function addon:OnEnable()
-	addon:RegisterEvent("PLAYER_ALIVE")
+	DataStore:RegisterStartupScan(addon, ScanSkills)
+	addon:RegisterEvent("SKILL_LINES_CHANGED", ScanSkills)
 	addon:RegisterEvent("CHAT_MSG_SKILL")
 end
 
 function addon:OnDisable()
 	addon:UnregisterEvent("PLAYER_ALIVE")
+	addon:UnregisterEvent("PLAYER_ENTERING_WORLD")
+	addon:UnregisterEvent("SKILL_LINES_CHANGED")
 	addon:UnregisterEvent("CHAT_MSG_SKILL")
 end
 
--- *** Scanning functions ***
-local headersState = {}
-local headerCount
-
-local function SaveHeaders()
-	headerCount = 0		-- use a counter to avoid being bound to header names, which might not be unique.
-	
-	for i = GetNumSkillLines(), 1, -1 do		-- 1st pass, expand all categories
-		local _, isHeader, isExpanded = GetSkillLineInfo(i)
-		if isHeader then
-			headerCount = headerCount + 1
-			if not isExpanded then
-				ExpandSkillHeader(i)
-				headersState[headerCount] = true
-			end
-		end
-	end
-end
-
-local function RestoreHeaders()
-	headerCount = 0
-	for i = GetNumSkillLines(), 1, -1 do
-		local _, isHeader = GetSkillLineInfo(i)
-		if isHeader then
-			headerCount = headerCount + 1
-			if headersState[headerCount] then
-				CollapseSkillHeader(i)
-			end
-		end
-	end
-	wipe(headersState)
-end
-
-local function ScanSkills()
-	local skills = addon.ThisCharacter.Skills
-	wipe(skills)
-	
-	SaveHeaders()
-
-	local category
-	for i = 1, GetNumSkillLines() do
-		local skillName, isHeader, _, skillRank, _, _, skillMaxRank = GetSkillLineInfo(i)
-		if isHeader then
-			category = skillName
-		else
-			if category and skillName then
-				skills[category][skillName] = skillRank .. "|" .. skillMaxRank
-			end
-		end
-	end
-	
-	RestoreHeaders()
-	
-	addon.ThisCharacter.lastUpdate = time()
-end
-
 -- *** EVENT HANDLERS ***
-function addon:PLAYER_ALIVE()
-	ScanSkills()
-end
-
 -- this turns
 --	"Your skill in %s has increased to %d."
 -- into
@@ -193,8 +163,6 @@ skillUpMsg = gsub(skillUpMsg, arg2pattern, "(%%d+)")
 
 
 function addon:CHAT_MSG_SKILL(self, msg)
-	-- This code is a bit more complex than calling ScanSkills again.
-	-- The purpose is to avoid triggering events when expanding/collapsing headers, as this may result in heavy processing in other addons
 	if not msg then return end
 	
 	local updatedSkill, value = msg:gsub("|3%-%d+%((.-)%)", "%1"):match(skillUpMsg)

@@ -144,46 +144,37 @@ local function SortByName(a, b)
 	return nameA < nameB
 end
 
-local function AddAchievementToCategory(categoryID, achievement)
-	-- if the achievement is a number or a string that can be converted to a number, add it as a number
-	-- else add it as a string . This will be the case for faction specific achievements. 
-	--	ex: "122:123" would mean that 122 is the alliance version of the achievement, and 123 the horde version
-	table.insert(AchievementsList[categoryID], tonumber(achievement) or achievement)
-end
-
 local function BuildCategoryList(categoryID)
-	-- each category is a sub-table of the reference table.
-	AchievementsList[categoryID] = {}
+	local list, known, remaining = {}, {}, {}
+	AchievementsList[categoryID] = list
 
-	--	if this category does not contain series or faction specific achievements : use the game's list
-	if not SortedAchievements[categoryID] and not UnsortedAchievements[categoryID] then
-		local id
-		for i = 1, GetCategoryNumAchievements(categoryID) do
-			id = GetAchievementInfo(categoryID, i)
-			AddAchievementToCategory(categoryID, id)
-		end
-		table.sort(AchievementsList[categoryID], SortByName)
-		return
-	end
-	
-	--	otherwise : use the list of sorted achievements .. 
-	if SortedAchievements[categoryID] then
-		for achievement in SortedAchievements[categoryID]:gmatch("([^,]+)") do
-			AddAchievementToCategory(categoryID, achievement)
+	local function AddEntries(entries, target)
+		for entry in (entries or ""):gmatch("([^,]+)") do
+			local first, second = strsplit(":", entry)
+			local alliance, horde = tonumber(first), tonumber(second)
+			if alliance and (known[alliance] or not GetAchievementInfo(alliance)) then alliance = nil end
+			if horde and (known[horde] or not GetAchievementInfo(horde)) then horde = nil end
+			if alliance or horde then
+				if alliance then known[alliance] = true end
+				if horde then known[horde] = true end
+				target[#target + 1] = alliance and horde and entry or alliance or horde
+			end
 		end
 	end
-	
-	-- .. then add the unsorted ones after they've been sorted alphabetically.
-	if UnsortedAchievements[categoryID] then
-		local remaining = {}
-		for achievement in UnsortedAchievements[categoryID]:gmatch("([^,]+)") do
-			table.insert(remaining, tonumber(achievement) or achievement)
+
+	AddEntries(SortedAchievements[categoryID], list)
+	AddEntries(UnsortedAchievements[categoryID], remaining)
+	for index = 1, math.huge do
+		local id = GetAchievementInfo(categoryID, index)
+		if not id then break end
+		if not known[id] then
+			remaining[#remaining + 1] = id
+			known[id] = true
 		end
-		table.sort(remaining, SortByName)	-- sort remaining achievements by name ..
-		
-		for _, achievement in pairs(remaining) do		
-			AddAchievementToCategory(categoryID, achievement)
-		end
+	end
+	table.sort(remaining, SortByName)
+	for _, id in ipairs(remaining) do
+		list[#list + 1] = id
 	end
 end
 
@@ -215,7 +206,6 @@ SortedAchievements = nil
 UnsortedAchievements = nil
 BuildReferenceTable = nil
 BuildCategoryList = nil
-AddAchievementToCategory = nil
 SortByName = nil
 
 AltoholicTabAchievements_NotStarted:SetText("\124TInterface\\RaidFrame\\ReadyCheck-NotReady:14\124t" .. L["Not started"])
@@ -257,7 +247,8 @@ local function ButtonOnEnter(frame)
 	local character = DS:GetCharacter(frame.CharName, realm, account)
 	
 	local achievementID = frame.id
-	local _, achName, points, _, _, _, _, description, _, _, rewardText = GetAchievementInfo(achievementID);
+	local _, achName, points, _, _, _, _, description, _, _, rewardText = GetAchievementInfo(achievementID)
+	if not achName then return end
 	
 	AltoTooltip:SetOwner(frame, "ANCHOR_LEFT");
 	AltoTooltip:ClearLines();
@@ -280,6 +271,7 @@ local function ButtonOnEnter(frame)
 				_, criteriaString = GetAchievementInfo(assetID);
 			end
 			
+			criteriaString = criteriaString or UNKNOWN
 			local isCriteriaStarted, isCriteriaComplete, quantity = DS:GetCriteriaInfo(character, achievementID, criteriaIndex)
 
 			local icon = ""
@@ -319,11 +311,11 @@ local function ButtonOnEnter(frame)
 				_, criteriaString = GetAchievementInfo(assetID);
 			end
 		
-			AltoTooltip:AddLine(GRAY .. " - " .. criteriaString);
+			AltoTooltip:AddLine(GRAY .. " - " .. (criteriaString or UNKNOWN))
 		end
 	end
 	
-	if strlen(rewardText) > 0 then		-- not nil if empty, so test the length of the string
+	if rewardText and strlen(rewardText) > 0 then
 		AltoTooltip:AddLine(" ");
 		AltoTooltip:AddLine(GREEN .. rewardText);
 	end
@@ -386,7 +378,7 @@ function ns:Update()
 			local allianceID, hordeID = GetAchievementFactionInfo(currentCategoryID, line)
 			local _, achName = GetAchievementInfo(allianceID)		-- use the alliance name if a
 			
-			_G[entry..i.."Name"]:SetText(WHITE .. achName)
+			_G[entry..i.."Name"]:SetText(WHITE .. (achName or UNKNOWN))
 			_G[entry..i.."Name"]:SetJustifyH("LEFT")
 			_G[entry..i.."Name"]:SetPoint("TOPLEFT", 15, 0)
 			

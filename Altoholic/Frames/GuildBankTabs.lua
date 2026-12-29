@@ -26,7 +26,7 @@ local function BuildView()
 	if not guild then return end
 
 	local line = 0
-	for tabID = 1, 6 do
+	for tabID = 1, MAX_GUILDBANK_TABS do
 		local tabName = DataStore:GetGuildBankTabName(guild, tabID)
 		if tabName then
 			table.insert(view, {	lineType = line, id = tabID } )	-- insert an entry for the tab name
@@ -182,6 +182,10 @@ function ns:OnClick(self, button)
 
 	if member == UnitName("player") then return end		-- do nothing if clicking on own alts
 
+	if not DataStore:AllowsDataExchange() then
+		addon:Print(DataStore:GetExchangeHint())
+		return
+	end
 	addon:Print(format(L["Requesting %s information from %s"], tabName, member ))
 	DataStore:RequestGuildMemberBankTab(member, tabName)
 end

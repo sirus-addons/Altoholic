@@ -169,7 +169,7 @@ local function BuildView()
 	local offlineMembers = {}
 
 	local guild = DataStore:GetGuild()
-	for member, crafts in pairs(DataStore:GetGuildCrafters(guild)) do
+	for member, crafts in pairs(guild and DataStore:GetGuildCrafters(guild) or {}) do
 		if not altoOnlineMembers[member] then
 			offlineMembers[ #offlineMembers + 1 ] = member
 		end

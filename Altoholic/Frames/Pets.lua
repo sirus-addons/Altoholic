@@ -164,6 +164,8 @@ function ns:UpdatePets()
 	local pets = DS:GetPets(character, currentPetType)
 	
 	if not pets or (DS:GetNumPets(pets) == 0) then		-- added this test as simply addressing the table seems to make it grow, I'd assume this is due to AceDB magic value ['*'].
+		AltoholicFramePetsNormal_PetName:SetText("")
+		AltoholicFramePetsNormal_ModelFrame:ClearModel()
 		for i = 1, PETS_PER_PAGE do
 			local button = _G["AltoholicFramePetsNormal_Button" .. i];
 		
@@ -172,6 +174,7 @@ function ns:UpdatePets()
 			else
 				button:SetDisabledTexture([[Interface\PetPaperDollFrame\UI-PetFrame-Slots-Companions]])
 			end
+			button.spellID = nil
 			button:Disable();
 			button:SetChecked(false);
 		end
@@ -289,9 +292,9 @@ local function ScanHunter()
 	--	DEFAULT_CHAT_FRAME:AddMessage("Scanning Pet " .. currentPetName)
 end
 
-function ns:OnChange()
+function ns:OnChange(unit)
 	-- this event is triggered too often for our needs, some filtering is required  to avoid scanning pet data too often
-	if arg1 ~= "player" then return end
+	if unit ~= "player" then return end
 	
 	local name = UnitName("pet")
 	if not name or name == UNKNOWN then	return end		-- if there's a usable pet name ..

@@ -274,12 +274,14 @@ function ns:SetMode(mode)
 		end
 		
 	elseif mode == "upgrade" then
+		local stats = addon.Equipment:GetUpgradeStats(addon.Search:GetClass())
+		if not stats then return end
 		addon.Search:SetUpdateHandler("Upgrade_Update")
 
 		Columns:Add(L["Item / Location"], 200, function(self) addon.Search:SortResults(self, "item") end)
 		
 		for i=1, 6 do 
-			local text = select(i, strsplit("|", addon.Equipment.FormatStats[addon.Search:GetClass()]))
+			local text = stats.headings[i]
 			
 			if text then
 				Columns:Add((utf8 and utf8.sub or string.sub)(text, 1, 3), 50, function(self)
@@ -313,20 +315,21 @@ function ns:SetMode(mode)
 end
 
 function ns:TooltipStats(frame)
+	local stats = addon.Equipment:GetUpgradeStats(addon.Search:GetClass())
+	local s = addon.Search:GetResult(frame:GetID())
+	if not stats or not s then return end
+
 	AltoTooltip:ClearLines();
 	AltoTooltip:SetOwner(frame, "ANCHOR_RIGHT");
 	
 	AltoTooltip:AddLine(STATS_LABEL)
 	AltoTooltip:AddLine(" ");
 	
-	local s = addon.Search:GetResult(frame:GetID())
-
-	for i=1, 6 do
-		local text = select(i, strsplit("|", addon.Equipment.FormatStats[addon.Search:GetClass()]))
-		if text then 
+	for i, text in ipairs(stats.headings) do
+		local value = s["stat"..i]
+		local diff = value and tonumber(select(2, strsplit("|", value)) or "")
+		if diff then
 			local color
-			local diff = select(2, strsplit("|", s["stat"..i]))
-			diff = tonumber(diff)
 
 			if diff < 0 then
 				color = RED

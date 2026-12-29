@@ -31,8 +31,8 @@ local function SortBySender(a, b, ascending)
 	local DS = DataStore
 	local character = addon.Tabs.Characters:GetCurrent()
 	
-	local senderA = DS:GetMailSender(character, a)
-	local senderB = DS:GetMailSender(character, b)
+	local senderA = DS:GetMailSender(character, a) or ""
+	local senderB = DS:GetMailSender(character, b) or ""
 
 	if ascending then
 		return senderA < senderB
@@ -58,7 +58,7 @@ end
 function ns:BuildView(field, ascending)
 	
 	field = field or "expiry"
-
+	self.sortField, self.sortAscending = field, ascending
 	self.view = self.view or {}
 	wipe(self.view)
 	
@@ -78,6 +78,12 @@ function ns:BuildView(field, ascending)
 	elseif field == "expiry" then
 		table.sort(self.view, function(a, b) return SortByExpiry(a, b, ascending) end)
 	end
+end
+
+function ns.OnMailUpdate(event, key)
+	if not key or not AltoholicFrameMail:IsShown() or addon.Tabs.Characters:GetCurrent() ~= key then return end
+	ns:BuildView(ns.sortField, ns.sortAscending)
+	ns:Update()
 end
 
 function ns:Update()
@@ -229,25 +235,17 @@ function addon:DATASTORE_MAIL_EXPIRY(event, character, key, threshold, numExpire
 end
 
 -- *** Hooks ***
-local Orig_SendMailNameEditBox_OnChar = SendMailNameEditBox:GetScript("OnChar")
-
-SendMailNameEditBox:SetScript("OnChar", function(...)
-	if addon.Options:Get("NameAutoComplete") == 1 then
-		local text = this:GetText(); 
-		local textlen = strlen(text); 
-		
-		for characterName, character in pairs(DataStore:GetCharacters()) do
-			if DataStore:GetCharacterFaction(character) == UnitFactionGroup("player") then
-				if ( strfind(strupper(characterName), strupper(text), 1, 1) == 1 ) then
-					SendMailNameEditBox:SetText(characterName);
-					SendMailNameEditBox:HighlightText(textlen, -1);
-					return;
-				end
-			end
+SendMailNameEditBox:HookScript("OnChar", function(self)
+	if addon.Options:Get("NameAutoComplete") ~= 1 then return end
+	local text = self:GetText()
+	if text == "" or self:GetCursorPosition() ~= strlen(text) then return end
+	local faction = UnitFactionGroup("player")
+	local prefix = strupper(text)
+	for name, character in pairs(DataStore:GetCharacters()) do
+		if name ~= UnitName("player") and DataStore:GetCharacterFaction(character) == faction and strfind(strupper(name), prefix, 1, true) == 1 then
+			self:SetText(name)
+			self:HighlightText(strlen(text), -1)
+			return
 		end
-	end
-	
-	if Orig_SendMailNameEditBox_OnChar then
-		return Orig_SendMailNameEditBox_OnChar(...)
 	end
 end)

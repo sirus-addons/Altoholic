@@ -178,14 +178,16 @@ local function SaveBankTimestamps(sender, timestamps)
 end
 
 local function GuildBroadcast(messageType, ...)
+	if not DataStore:AllowsDataExchange() then return end
 	local serializedData = addon:Serialize(messageType, ...)
-	addon:SendCommMessage(commPrefix, serializedData, "GUILD")
+	DataStore:SendExchange(commPrefix, serializedData, "GUILD")
 end
 
 local function GuildWhisper(player, messageType, ...)
+	if not DataStore:AllowsDataExchange() then return end
 	if DataStore:IsGuildMemberOnline(player) then
 		local serializedData = addon:Serialize(messageType, ...)
-		addon:SendCommMessage(commPrefix, serializedData, "WHISPER", player)
+		DataStore:SendExchange(commPrefix, serializedData, "WHISPER", player)
 	end
 end
 
@@ -232,14 +234,13 @@ local ContainerTypes = {
 				return freeSlots, bagType
 			end,
 		GetLink = function(self, slotID)
-				return GetInventoryItemLink("player", slotID)
+				return GetContainerItemLink(BANK_CONTAINER, slotID)
 			end,
 		GetCount = function(self, slotID)
-				return GetInventoryItemCount("player", slotID)
+				return select(2, GetContainerItemInfo(BANK_CONTAINER, slotID))
 			end,
 		GetCooldown = function(self, slotID)
-				local startTime, duration, isEnabled = GetInventoryItemCooldown("player", slotID)
-				return startTime, duration, isEnabled
+				return GetContainerItemCooldown(BANK_CONTAINER, slotID)
 			end,
 	},
 	[GUILDBANK] = {
@@ -253,8 +254,8 @@ local ContainerTypes = {
 				return GetGuildBankItemLink(tabID, slotID)
 			end,
 		GetCount = function(self, slotID, tabID)
-				local _, count = GetGuildBankItemInfo(tabID, slotID)
-				return count
+				local texture, count, locked = GetGuildBankItemInfo(tabID, slotID)
+				return count, texture, locked
 			end,
 		GetCooldown = function(self, slotID)
 				return nil
@@ -263,45 +264,52 @@ local ContainerTypes = {
 }
 
 -- *** Scanning functions ***
-local function ScanContainer(bagID, containerType)
+local function ScanContainer(bagID, containerType, slot)
 	local Container = ContainerTypes[containerType]
+	local size = Container:GetSize(bagID)
+	if not size or (bagID == REAGENTBANK_CONTAINER and size == 0) then return end
 	
 	local bag
 	if containerType == GUILDBANK then
-		local thisGuild = GetThisGuild()
-		if not thisGuild then return end
-	
-		bag = thisGuild.Tabs[bagID]	-- bag is actually the current tab
+		bag = { ids = {}, counts = {}, links = {} }
 	else
 		bag = addon.ThisCharacter.Containers["Bag" .. bagID]
-		wipe(bag.cooldowns)		-- does not exist for a guild bank
+		if type(slot) == "number" and slot >= 1 and slot <= size and bag.size == size then
+			bag.cooldowns[slot], bag.ids[slot], bag.counts[slot], bag.links[slot] = nil, nil, nil, nil
+		else
+			slot = nil
+			wipe(bag.cooldowns)
+			wipe(bag.ids)
+			wipe(bag.counts)
+			wipe(bag.links)
+		end
 	end
-
-	wipe(bag.ids)				-- clean existing bag data
-	wipe(bag.counts)
-	wipe(bag.links)
 	
 	local link, count
 	local startTime, duration, isEnabled
 	
-	bag.size = Container:GetSize(bagID)
+	bag.size = size
 	bag.freeslots, bag.bagtype = Container:GetFreeSlots(bagID)
-	
-	-- Scan from 1 to bagsize for normal bags or guild bank tabs, but from 40 to 67 for main bank slots
-	local baseIndex = (containerType == BANK) and 39 or 0
-	local index
-	
-	for slotID = baseIndex + 1, baseIndex + bag.size do
-		index = slotID - baseIndex
+	bag.freeslots = bag.freeslots or 0
+	for slotID = slot or 1, slot or size do
+		local index = slotID
 		link = Container:GetLink(slotID, bagID)
-		if link then
-			bag.ids[index] = tonumber(link:match("item:(%d+)") or link:match("keystone:(%d+)"))
-
-			if IsEnchanted(link) and link:find("item:", 1, true) then
+		local id = link and tonumber(link:match("item:(%d+)") or link:match("keystone:(%d+)"))
+		if containerType == GUILDBANK then
+			local texture, locked
+			count, texture, locked = Container:GetCount(slotID, bagID)
+			if locked or (id and (not texture or not count or count < 1))
+				or (not id and (link or texture or (count and count > 0))) then return end
+		elseif not id then
+			id = GetContainerItemID(containerType == BANK and BANK_CONTAINER or bagID, slotID)
+		end
+		if id then
+			bag.ids[index] = id
+			if link and link:find("item:", 1, true) and IsEnchanted(link) then
 				bag.links[index] = link
 			end
 		
-			count = Container:GetCount(slotID, bagID)
+			if containerType ~= GUILDBANK then count = Container:GetCount(slotID, bagID) end
 			if count and count > 1  then
 				bag.counts[index] = count	-- only save the count if it's > 1 (to save some space since a count of 1 is extremely redundant)
 			end
@@ -313,7 +321,9 @@ local function ScanContainer(bagID, containerType)
 		end
 	end
 	
+	if containerType == GUILDBANK then return bag end
 	addon.ThisCharacter.lastUpdate = time()
+	return true
 end
 
 local function ScanBagSlotsInfo()
@@ -349,13 +359,8 @@ local function ScanBankSlotsInfo()
 	char.numFreeBankSlots = numFreeBankSlots
 end
 
-local function ScanGuildBankInfo()
-	-- only the current tab can be updated
-	local thisGuild = GetThisGuild()
-	local tabID = GetCurrentGuildBankTab()
-	local t = thisGuild.Tabs[tabID]	-- t = current tab
-
-	t.name, t.icon = GetGuildBankTabInfo(tabID)
+local function ScanGuildBankInfo(t, name, icon)
+	t.name, t.icon = name, icon
 	t.visitedBy = UnitName("player")
 	t.ClientTime = time()
 	if GetLocale() == "enUS" then				-- adjust this test if there's demand
@@ -396,7 +401,7 @@ end
 
 -- *** Event Handlers ***
 local function OnBagUpdate(event, bag)
-	if bag < 0 then
+	if not bag or bag < 0 or bag > NUM_BAG_SLOTS + NUM_BANKBAGSLOTS then
 		return
 	end
 	
@@ -408,9 +413,46 @@ local function OnBagUpdate(event, bag)
 		ScanKeyRing()
 	end
 	ScanBag(bag)
+	if bag > NUM_BAG_SLOTS then
+		ScanBankSlotsInfo()
+		addon:SendMessage("DATASTORE_BANK_UPDATED")
+	end
 end
 
+local reagentBankFrame = CreateFrame("Frame")
+local bank
+
+local function ScanReagents(event, slot)
+	local session = bank
+	if not session or not REAGENTBANK_CONTAINER then return end
+	if not session.ready or event ~= "PLAYERREAGENTBANKSLOTS_CHANGED" then slot = nil end
+	if ScanContainer(REAGENTBANK_CONTAINER, BAGS, slot) then
+		if session.timer then session.timer:Cancel() end
+		if not session.ready then addon:UnregisterEvent("QUEST_LOG_UPDATE") end
+		session.ready, session.timer = true, nil
+		addon:SendMessage("DATASTORE_BANK_UPDATED")
+		return true
+	end
+
+	if session.ready or event == "REAGENTBANK_PURCHASED" then session.retries = 0 end
+	session.ready = nil
+	if session.retries == 0 then addon:RegisterEvent("QUEST_LOG_UPDATE", ScanReagents) end
+	if session.timer or session.retries >= 8 then return end
+	session.retries = session.retries + 1
+	session.timer = C_Timer.NewTimer(0.25, function()
+		session.timer = nil
+		if bank == session then ScanReagents() end
+	end)
+end
+
+reagentBankFrame:SetScript("OnEvent", function(_, event, slot)
+	ScanReagents(event, slot)
+end)
+
 local function OnBankFrameClosed()
+	if bank and bank.timer then bank.timer:Cancel() end
+	bank = nil
+	addon:UnregisterEvent("QUEST_LOG_UPDATE")
 	addon.isBankOpen = nil
 	addon:UnregisterEvent("BANKFRAME_CLOSED")
 	addon:UnregisterEvent("PLAYERBANKSLOTS_CHANGED")
@@ -422,55 +464,110 @@ local function OnPlayerBankSlotsChanged(event, slotID)
 		ScanBag(slotID - 24)		-- bagID for bank bags goes from 5 to 11, so slotID - 24
 	else
 		ScanContainer(100, BANK)
-		ScanBankSlotsInfo()
 	end
+	ScanBankSlotsInfo()
+	addon:SendMessage("DATASTORE_BANK_UPDATED")
 end
 
 local function OnBankFrameOpened()
+	if bank then return end
+	bank = { retries = 0 }
 	addon.isBankOpen = true
 	for bagID = NUM_BAG_SLOTS + 1, NUM_BAG_SLOTS + NUM_BANKBAGSLOTS do		-- 5 to 11
 		ScanBag(bagID)
 	end
 	ScanContainer(100, BANK)
 	ScanBankSlotsInfo()
-	if REAGENTBANK_CONTAINER then
-		ScanContainer(REAGENTBANK_CONTAINER, BAGS)
-	end
+	if not ScanReagents() then addon:SendMessage("DATASTORE_BANK_UPDATED") end
 	addon:RegisterEvent("BANKFRAME_CLOSED", OnBankFrameClosed)
 	addon:RegisterEvent("PLAYERBANKSLOTS_CHANGED", OnPlayerBankSlotsChanged)
 end
 
-local reagentBankFrame = CreateFrame("Frame")
-reagentBankFrame:SetScript("OnEvent", function()
-	if addon.isBankOpen then
-		ScanContainer(REAGENTBANK_CONTAINER, BAGS)
-	end
-end)
+local guildBank
 
-local function OnGuildBankFrameClosed()
-	addon:UnregisterEvent("GUILDBANKFRAME_CLOSED")
-	addon:UnregisterEvent("GUILDBANKBAGSLOTS_CHANGED")
-	
-	local guildName = GetGuildInfo("player")
-	if guildName then
-		GuildBroadcast(MSG_SEND_BANK_TIMESTAMPS, GetBankTimestamps(guildName))
+local function GetOpenGuild()
+	if not guildBank then return end
+	local guild = GetThisGuild()
+	if not guildBank.guild then guildBank.guild = guild end
+	if guild == guildBank.guild then return guild end
+end
+
+local function UpdateGuildBankMoney()
+	local guild = GetOpenGuild()
+	if not guild then return end
+	local money = GetGuildBankMoney()
+	if money then guild.money = money end
+	guild.faction = UnitFactionGroup("player")
+end
+
+local function ScanPendingTab()
+	local session = guildBank
+	local guild = GetOpenGuild()
+	local tabID = guildBank.pending
+	guildBank.pending = nil
+	if not guild or not tabID or tabID ~= GetCurrentGuildBankTab()
+		or tabID < 1 or tabID > (GetNumGuildBankTabs() or 0) then return end
+	local name, icon, canView = GetGuildBankTabInfo(tabID)
+	if not canView or canView == 0 or not name or name == "" or not icon then return end
+	local snapshot = ScanContainer(tabID, GUILDBANK)
+	if session ~= guildBank then return end
+	if not snapshot then
+		guildBank.pending = tabID
+		return
 	end
+	if guild ~= GetOpenGuild() or tabID ~= GetCurrentGuildBankTab() then return end
+	local currentName, currentIcon, allowed = GetGuildBankTabInfo(tabID)
+	if not allowed or allowed == 0 or currentName ~= name or currentIcon ~= icon then return end
+	ScanGuildBankInfo(snapshot, name, icon)
+	local tab = guild.Tabs[tabID]
+	for key, value in pairs(snapshot) do tab[key] = value end
+	addon.ThisCharacter.lastUpdate = snapshot.ClientTime
+end
+
+local function RetryGuildTab()
+	local session = guildBank
+	if not session or not session.pending or session.timer then return end
+	session.timer = C_Timer.NewTimer(0.25, function()
+		session.timer = nil
+		if guildBank == session and session.pending then ScanPendingTab() end
+	end)
 end
 
 local function OnGuildBankBagSlotsChanged()
-	ScanContainer(GetCurrentGuildBankTab(), GUILDBANK)
-	ScanGuildBankInfo()
+	if not guildBank then return end
+	guildBank.pending = GetCurrentGuildBankTab()
+	ScanPendingTab()
+	RetryGuildTab()
+end
+
+local function StopGuildBank()
+	if not guildBank then return end
+	if guildBank.timer then guildBank.timer:Cancel() end
+	guildBank = nil
+	addon:UnregisterEvent("GUILDBANKFRAME_CLOSED")
+	addon:UnregisterEvent("GUILDBANKBAGSLOTS_CHANGED")
+	addon:UnregisterEvent("GUILDBANK_UPDATE_MONEY")
+	addon:UnregisterEvent("GUILDBANK_ITEM_LOCK_CHANGED")
+	addon:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
+end
+
+local function OnGuildBankFrameClosed()
+	local guild = GetOpenGuild()
+	StopGuildBank()
+	if guild and DataStore:AllowsDataExchange() then
+		GuildBroadcast(MSG_SEND_BANK_TIMESTAMPS, GetBankTimestamps())
+	end
 end
 
 local function OnGuildBankFrameOpened()
+	if guildBank then return end
+	guildBank = {}
 	addon:RegisterEvent("GUILDBANKFRAME_CLOSED", OnGuildBankFrameClosed)
 	addon:RegisterEvent("GUILDBANKBAGSLOTS_CHANGED", OnGuildBankBagSlotsChanged)
-	
-	local thisGuild = GetThisGuild()
-	if thisGuild then
-		thisGuild.money = GetGuildBankMoney()
-		thisGuild.faction = UnitFactionGroup("player")
-	end
+	addon:RegisterEvent("GUILDBANK_UPDATE_MONEY", UpdateGuildBankMoney)
+	addon:RegisterEvent("GUILDBANK_ITEM_LOCK_CHANGED", RetryGuildTab)
+	addon:RegisterEvent("GET_ITEM_INFO_RECEIVED", RetryGuildTab)
+	UpdateGuildBankMoney()
 end
 
 -- ** Mixins **
@@ -803,13 +900,13 @@ function addon:OnInitialize()
 	DataStore:SetGuildBasedMethod("GetGuildBankMoney")
 	DataStore:SetGuildBasedMethod("GetGuildBankFaction")
 	DataStore:SetGuildBasedMethod("ImportGuildBankTab")
-	
 	addon:RegisterMessage("DATASTORE_ANNOUNCELOGIN", OnAnnounceLogin)
-	addon:RegisterMessage("DATASTORE_GUILD_MEMBER_OFFLINE", OnGuildMemberOffline)
-	addon:RegisterComm(commPrefix, DataStore:GetGuildCommHandler())
 end
 
 function addon:OnEnable()
+	addon:RegisterMessage("DATASTORE_ANNOUNCELOGIN", OnAnnounceLogin)
+	addon:RegisterMessage("DATASTORE_GUILD_MEMBER_OFFLINE", OnGuildMemberOffline)
+	addon:RegisterComm(commPrefix, DataStore:GetGuildCommHandler())
 	-- manually update bags 0 to 4, then register the event, this avoids reacting to the flood of BAG_UPDATE events at login
 	for bagID = 0, NUM_BAG_SLOTS do
 		ScanBag(bagID)
@@ -821,11 +918,19 @@ function addon:OnEnable()
 	addon:RegisterEvent("GUILDBANKFRAME_OPENED", OnGuildBankFrameOpened)
 	if REAGENTBANK_CONTAINER and reagentBankFrame.RegisterCustomEvent then
 		reagentBankFrame:RegisterCustomEvent("PLAYERREAGENTBANKSLOTS_CHANGED")
+		reagentBankFrame:RegisterCustomEvent("REAGENTBANK_PURCHASED")
 	end
+	if BankFrame and BankFrame:IsShown() then OnBankFrameOpened() end
 end
 
 function addon:OnDisable()
+	OnBankFrameClosed()
+	StopGuildBank()
 	addon:UnregisterEvent("BAG_UPDATE")
 	addon:UnregisterEvent("BANKFRAME_OPENED")
 	addon:UnregisterEvent("GUILDBANKFRAME_OPENED")
+	if reagentBankFrame.UnregisterCustomEvent then
+		reagentBankFrame:UnregisterCustomEvent("PLAYERREAGENTBANKSLOTS_CHANGED")
+		reagentBankFrame:UnregisterCustomEvent("REAGENTBANK_PURCHASED")
+	end
 end

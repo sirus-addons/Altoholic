@@ -12,7 +12,7 @@ addon.Glyphs = {}
 local tns = addon.Talents		-- tns = talents namespace
 local gns = addon.Glyphs		-- gns = glyphs namespace
 
-local currentTalentGroup
+local currentTalentGroup, currentCharacter, activeGroup, groupMenu
 
 -- ** Arrows **
 local INITIAL_OFFSET_X = 25				-- constants used for positioning talents
@@ -121,9 +121,9 @@ local function DrawTalent(texture, tier, column, count, id)
 	if count and count > 0 then
 		itemCount:SetText(GREEN .. count)
 		itemCount:Show()
-		itemTexture:SetDesaturated(0)
+		itemTexture:SetDesaturated(false)
 	else
-		itemTexture:SetDesaturated(1)
+		itemTexture:SetDesaturated(true)
 		itemCount:Hide()
 	end
 	itemButton:Show()
@@ -286,9 +286,63 @@ end
 
 -- *** TALENTS ***
 
+local function GroupText(character, group)
+	local text = format(TALENT_TAB_NAME, group)
+	if not DataStore:IsTalentGroupKnown(character, group) then
+		return text .. " (" .. L["No data"] .. ")"
+	end
+	return group == activeGroup and GREEN .. text .. "|r" or WHITE .. text .. "|r"
+end
+
+local function GroupMenuInitialize()
+	for group = 1, DataStore:GetTalentGroupCount(currentCharacter) do
+		local info = UIDropDownMenu_CreateInfo()
+		info.text = GroupText(currentCharacter, group)
+		info.checked = currentTalentGroup == group
+		info.disabled = not DataStore:IsTalentGroupKnown(currentCharacter, group)
+		info.arg1 = group
+		info.func = function(_, selected)
+			tns:SetCurrentGroup(selected)
+			tns:Update()
+		end
+		UIDropDownMenu_AddButton(info)
+	end
+end
+
+local function UpdateGroups(character)
+	local count = DataStore:GetTalentGroupCount(character) or 1
+	local active = DataStore:GetActiveTalents(character) or 1
+	if character ~= currentCharacter or active ~= activeGroup or not DataStore:IsTalentGroupKnown(character, currentTalentGroup) then
+		currentTalentGroup = active
+	end
+	currentCharacter, activeGroup = character, active
+	local primary, secondary = AltoholicFrameTalents_Primary, AltoholicFrameTalents_Secondary
+	if count > 2 then
+		primary:Hide()
+		secondary:Hide()
+		if not groupMenu then
+			groupMenu = CreateFrame("Frame", "AltoholicTalentGroupMenu", AltoholicFrameTalents, "UIDropDownMenuTemplate")
+			groupMenu:SetPoint("LEFT", AltoholicFrameSearchLabel, "RIGHT", 40, -23)
+			UIDropDownMenu_SetWidth(groupMenu, 230)
+		end
+		UIDropDownMenu_Initialize(groupMenu, GroupMenuInitialize)
+		UIDropDownMenu_SetText(groupMenu, GroupText(character, currentTalentGroup))
+		groupMenu:Show()
+	else
+		if groupMenu then groupMenu:Hide() end
+		primary:Show()
+		secondary:SetShown(count > 1)
+		primary:SetChecked(currentTalentGroup == 1)
+		secondary:SetChecked(currentTalentGroup == 2)
+		primary:SetEnabled(DataStore:IsTalentGroupKnown(character, 1))
+		secondary:SetEnabled(DataStore:IsTalentGroupKnown(character, 2))
+		AltoholicFrameTalents_PrimaryText:SetText(GroupText(character, 1))
+		AltoholicFrameTalents_SecondaryText:SetText(GroupText(character, 2))
+	end
+end
+
 function tns:Update(treeIndex)
-	gns:Update()
-	treeIndex = treeIndex or 1
+	if not treeIndex or treeIndex < 1 then treeIndex = 1 end
 	AltoholicFrameTalents_ScrollFrameScrollBar:SetMinMaxValues(0, 330);
 	
 	-- stop all autocast
@@ -301,14 +355,10 @@ function tns:Update(treeIndex)
 	if not character then return end
 
 	local DS = DataStore
-	if DS:GetActiveTalents(character) == 1 then
-		AltoholicFrameTalents_PrimaryText:SetText(format("%s (%s)",WHITE..TALENT_SPEC_PRIMARY..GREEN, TALENT_ACTIVE_SPEC_STATUS ))
-		AltoholicFrameTalents_SecondaryText:SetText(WHITE..TALENT_SPEC_SECONDARY)
-	else
-		AltoholicFrameTalents_PrimaryText:SetText(WHITE..TALENT_SPEC_PRIMARY)
-		AltoholicFrameTalents_SecondaryText:SetText(format("%s (%s)",WHITE..TALENT_SPEC_SECONDARY..GREEN, TALENT_ACTIVE_SPEC_STATUS ))
-	end
-	
+	if not DS:GetActiveTalents(character) then return end
+	UpdateGroups(character)
+	gns:Update()
+
 	local _, class = DS:GetCharacterClass(character)
 	if not DS:IsClassKnown(class) then return end
 	
@@ -458,7 +508,7 @@ end
 
 function tns:OnUpdate()
 	if AltoholicFrameTalents:IsVisible() then
-		tns:Update()
+		tns:Update(AltoholicFrameTalents_ScrollFrame:GetID())
 	end
 end	
 
@@ -608,7 +658,7 @@ function gns:Button_OnEnter(frame)
 	end
 
 	local link = DS:GetGlyphLink(id, spell, glyphID)
-	AltoTooltip:SetHyperlink(link);
+	if link then AltoTooltip:SetHyperlink(link) end
 	AltoTooltip:Show();
 end
 
@@ -624,7 +674,7 @@ function gns:Button_OnClick(frame, button)
 		local chat = ChatEdit_GetLastActiveWindow()
 		if chat:IsShown() then
 			local link = DS:GetGlyphLink(id, spell, glyphID)
-			chat:Insert(link)
+			if link then chat:Insert(link) end
 		end
 	end
 end

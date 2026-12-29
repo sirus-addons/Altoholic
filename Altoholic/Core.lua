@@ -155,14 +155,16 @@ local MSG_VERSION_REPLY							= 2	-- Reply
 
 -- *** Utility functions ***
 local function GuildBroadcast(messageType, ...)
+	if not DataStore:AllowsDataExchange() then return end
 	local serializedData = addon:Serialize(messageType, ...)
-	addon:SendCommMessage(commPrefix, serializedData, "GUILD")
+	DataStore:SendExchange(commPrefix, serializedData, "GUILD")
 end
 
 local function GuildWhisper(player, messageType, ...)
+	if not DataStore:AllowsDataExchange() then return end
 	if DataStore:IsGuildMemberOnline(player) then
 		local serializedData = addon:Serialize(messageType, ...)
-		addon:SendCommMessage(commPrefix, serializedData, "WHISPER", player)
+		DataStore:SendExchange(commPrefix, serializedData, "WHISPER", player)
 	end
 end
 
@@ -196,10 +198,13 @@ function addon:OnInitialize()
 	LibStub("AceConfig-3.0"):RegisterOptionsTable(addonName, options)
 
 	local O = addon.db.global.options
-	if not O.MinimapIcon then
-		O.MinimapIcon = { minimapPos = (180 - (O.MinimapIconAngle or 180)) % 360, hide = O.ShowMinimap == 0 }
-		O.MinimapIconAngle, O.MinimapIconRadius, O.ShowMinimap = nil, nil, nil
+	if type(O.MinimapIcon) ~= "table" then O.MinimapIcon = {} end
+	local icon = O.MinimapIcon
+	if type(icon.minimapPos) ~= "number" then
+		icon.minimapPos = (180 - (tonumber(O.MinimapIconAngle) or 180)) % 360
 	end
+	if icon.hide == nil then icon.hide = O.ShowMinimap == 0 or O.ShowMinimap == false end
+	O.MinimapIconAngle, O.MinimapIconRadius, O.ShowMinimap = nil, nil, nil
 	LibStub("LibDBIcon-1.0"):Register(addonName, dataObject, O.MinimapIcon)
 
 	addon:RegisterChatCommand("Altoholic", "ChatCommand")
@@ -333,7 +338,7 @@ function addon.Tabs.Columns:Add(title, width, func)
 	
 	button:SetText(title)
 	button:SetWidth(width)
-	button:SetScript("OnClick", function(self)
+	button.SortColumn = function(self, ascending)
 			local prefix = addon.Tabs.Columns.prefix
 			local i = 1
 			local arrow = _G[ prefix .. i .. "Arrow"]
@@ -347,7 +352,7 @@ function addon.Tabs.Columns:Add(title, width, func)
 			arrow = _G[ prefix .. self:GetID() .. "Arrow"]
 			arrow:Show()	-- show selected arrow
 			
-			if not self.ascendingSort then
+			if ascending then
 				self.ascendingSort = true
 				arrow:SetTexCoord(0, 0.5625, 1.0, 0);		-- arrow pointing up
 			else
@@ -358,6 +363,9 @@ function addon.Tabs.Columns:Add(title, width, func)
 			if func then
 				func(self)
 			end
+		end
+	button:SetScript("OnClick", function(self)
+			self:SortColumn(not self.ascendingSort)
 		end)
 	button:Show()
 end

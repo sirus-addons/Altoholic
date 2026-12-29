@@ -1,6 +1,6 @@
 --[[
 Name: LibBabble-Faction-3.0
-Revision: $Rev: 103 $
+Revision: $Rev: 112 $
 Maintainers: ckknight, nevcairiel, Ackis
 Website: http://www.wowace.com/projects/libbabble-faction-3-0/
 Dependencies: None
@@ -8,7 +8,7 @@ License: MIT
 ]]
 
 local MAJOR_VERSION = "LibBabble-Faction-3.0"
-local MINOR_VERSION = 90000 + tonumber(("$Rev: 103 $"):match("%d+"))
+local MINOR_VERSION = 91000 + tonumber(("$Rev: 112 $"):match("%d+"))
 
 if not LibStub then error(MAJOR_VERSION .. " requires LibStub.") end
 local lib = LibStub("LibBabble-3.0"):New(MAJOR_VERSION, MINOR_VERSION)
@@ -114,7 +114,7 @@ elseif GAME_LOCALE == "deDE" then
 	["Ashtongue Deathsworn"] = "Die Todeshörigen",
 	["Bloodsail Buccaneers"] = "Blutsegelbukaniere",
 	["Booty Bay"] = "Beutebucht",
-	["Brood of Nozdormu"] = "Nozdormus Brut",
+	["Brood of Nozdormu"] = "Brut Nozdormus",
 	["Cenarion Circle"] = "Zirkel des Cenarius",
 	["Cenarion Expedition"] = "Expedition des Cenarius",
 	["Darkmoon Faire"] = "Dunkelmond-Jahrmarkt",
@@ -159,7 +159,7 @@ elseif GAME_LOCALE == "deDE" then
 	Stormwind = "Sturmwind",
 	Syndicate = "Syndikat",
 	["The Aldor"] = "Die Aldor",
-	["The Ashen Verdict"] = "Das Äscherne Verdikt", -- Needs review
+	["The Ashen Verdict"] = "Das Äscherne Verdikt",
 	["The Consortium"] = "Das Konsortium",
 	["The Defilers"] = "Die Entweihten",
 	["The Frostborn"] = "Die Frosterben",
@@ -189,7 +189,7 @@ elseif GAME_LOCALE == "deDE" then
 	["Wildhammer Clan"] = "Wildhammerklan",
 	["Winterfin Retreat"] = "Zuflucht der Winterflossen",
 	["Wintersaber Trainers"] = "Wintersäblerausbilder",
-	["Zandalar Tribe"] = "Stamm der Zandalar",
+	["Zandalar Tribe"] = "Stamm der Zandalari",
 }
 elseif GAME_LOCALE == "frFR" then
 	lib:SetCurrentTranslations {
@@ -258,11 +258,11 @@ elseif GAME_LOCALE == "frFR" then
 	["The Scryers"] = "Les Clairvoyants",
 	["The Sha'tar"] = "Les Sha'tar",
 	["The Silver Covenant"] = "Le Concordat argenté",
-	["The Sons of Hodir"] = "Les Fils d'Hodir",
+	["The Sons of Hodir"] = "Les Fils de Hodir",
 	["The Sunreavers"] = "Les Saccage-soleil",
 	["The Taunka"] = "Les Taunkas",
 	["The Violet Eye"] = "L'Œil pourpre",
-	["The Wyrmrest Accord"] = "L'Accord de Repos du ver",
+	["The Wyrmrest Accord"] = "L'Accord du Repos du ver",
 	["Thorium Brotherhood"] = "Confrérie du thorium",
 	Thrallmar = "Thrallmar",
 	["Thunder Bluff"] = "Les Pitons du Tonnerre",
@@ -589,7 +589,7 @@ elseif GAME_LOCALE == "ruRU" then
 	Stormwind = "Штормград",
 	Syndicate = "Синдикат",
 	["The Aldor"] = "Алдоры",
-	["The Ashen Verdict"] = "Пепельный союз", -- Needs review
+	["The Ashen Verdict"] = "Пепельный союз",
 	["The Consortium"] = "Консорциум",
 	["The Defilers"] = "Осквернители",
 	["The Frostborn"] = "Зиморожденные",
@@ -675,7 +675,7 @@ elseif GAME_LOCALE == "zhCN" then
 	Stormwind = "暴风城",
 	Syndicate = "辛迪加",
 	["The Aldor"] = "奥尔多",
-	["The Ashen Verdict"] = "The Ashen Verdict", -- Needs review
+	["The Ashen Verdict"] = "灰烬审判军",
 	["The Consortium"] = "星界财团",
 	["The Defilers"] = "污染者",
 	["The Frostborn"] = "霜脉矮人",

@@ -65,6 +65,23 @@ function addon:SplitKey(key)
 	return strmatch(key, "^([^.]+)%.(.+)%.([^.]+)$")
 end
 
+function addon:GetProfessionList()
+	local professions = {}
+	local ids = { GetProfessions() }
+	for slot = 1, 8 do
+		local id = ids[slot]
+		if id then
+			local name, icon, rank, maxRank, _, _, skillLine = GetProfessionInfo(id)
+			if not name or not rank or not maxRank then return end
+			professions[#professions + 1] = {
+				name = name, icon = icon, rank = rank, maxRank = maxRank,
+				skillLine = skillLine, primary = slot <= 2 or slot >= 7,
+			}
+		end
+	end
+	return professions
+end
+
 local function GetDBVersion()
 	return addon.db.global.Version or 0
 end
@@ -80,7 +97,7 @@ local DBUpdaters = {
 			-- This function moves character keys from the "global" level to the "Characters" sub-table
 			-- keys are also changed from a simple boolean (previously set to true) to a table. Only faction & guildname are tracked (for later use)
 			for k, v in pairs(addon.db.global) do
-				if type(v) == "boolean" then
+				if type(v) == "boolean" and type(k) == "string" and addon:SplitKey(k) then
 					if not addon.db.global.Characters[k].faction then		-- for characters other than the current one ..
 						addon.db.global.Characters[k].faction = "" -- set the faction field to create the table.
 					end
@@ -135,15 +152,75 @@ local function SaveAlts(sender, alts)
 	end
 end
 
+function addon:AllowsDataExchange()
+	return self.db and self.db.global.allowDataExchange == true
+end
+
+local function ExchangeQueues()
+	local priority = ChatThrottleLib and ChatThrottleLib.Prio
+	local normal = priority and priority.NORMAL
+	return normal and normal.ByName
+end
+
+local function DeliverExchange(...)
+	if addon:AllowsDataExchange() then
+		return SendAddonMessage(...)
+	end
+end
+
+local function DiscardExchange()
+end
+
+local function CancelExchanges()
+	addon:SendMessage("DATASTORE_EXCHANGE_STOPPED")
+	local queues = ExchangeQueues()
+	if not queues then return end
+	for _, queue in pairs(queues) do
+		for _, packet in ipairs(queue) do
+			if packet.f == DeliverExchange then
+				packet.f = DiscardExchange
+				packet[2], packet[4] = "", nil
+				packet.n, packet.nSize = 3, 0
+			end
+		end
+	end
+end
+
+function addon:SetDataExchange(allowed)
+	self.db.global.allowDataExchange = allowed == true
+	if not self.db.global.allowDataExchange then
+		CancelExchanges()
+	end
+end
+
+function addon:SendExchange(prefix, text, distribution, target)
+	if not self:AllowsDataExchange() then return end
+	local queues = ExchangeQueues()
+	if not queues then return end
+	local key = prefix .. distribution .. (target or "")
+	local start = queues[key] and #queues[key] + 1 or 1
+	self:SendCommMessage(prefix, text, distribution, target, "NORMAL")
+	local queue = queues[key]
+	if not queue then return end
+	for index = start, #queue do
+		local packet = queue[index]
+		if packet.f == SendAddonMessage and packet[1] == prefix and packet[3] == distribution and packet[4] == target then
+			packet.f = DeliverExchange
+		end
+	end
+end
+
 local function GuildBroadcast(messageType, ...)
+	if not DataStore:AllowsDataExchange() then return end
 	local serializedData = addon:Serialize(messageType, ...)
-	addon:SendCommMessage(commPrefix, serializedData, "GUILD")
+	DataStore:SendExchange(commPrefix, serializedData, "GUILD")
 end
 
 local function GuildWhisper(player, messageType, ...)
+	if not DataStore:AllowsDataExchange() then return end
 	if addon:IsGuildMemberOnline(player) then
 		local serializedData = addon:Serialize(messageType, ...)
-		addon:SendCommMessage(commPrefix, serializedData, "WHISPER", player)
+		DataStore:SendExchange(commPrefix, serializedData, "WHISPER", player)
 	end
 end
 
@@ -172,8 +249,10 @@ local function OnPlayerGuildUpdate()
 		if currentGuildName then	
 			Guilds[GetKey(currentGuildName)].faction = UnitFactionGroup("player")
 			-- the first time a valid value is found, broadcast to guild, it must happen here for a standard login, but won't work here after a reloadui since this event is not triggered
-			GuildBroadcast(MSG_ANNOUNCELOGIN, GetAlts(currentGuildName))
-			addon:SendMessage("DATASTORE_ANNOUNCELOGIN", currentGuildName)
+			if addon:AllowsDataExchange() then
+				GuildBroadcast(MSG_ANNOUNCELOGIN, GetAlts(currentGuildName))
+				addon:SendMessage("DATASTORE_ANNOUNCELOGIN", currentGuildName)
+			end
 		end
 	end
 	Characters[GetKey()].guildName = currentGuildName
@@ -237,6 +316,7 @@ local GuildCommCallbacks = {
 }
 
 local function GuildCommHandler(prefix, message, distribution, sender)
+	if not DataStore:AllowsDataExchange() then return end
 	-- This handler will be used by other modules as well
 	local success, msgType, arg1, arg2, arg3 = addon:Deserialize(message)
 	
@@ -297,26 +377,34 @@ function addon:OnInitialize()
 	addon:SetupOptions()		-- See Options.lua
 end
 
+function addon:RegisterStartupScan(module, scan)
+	local function refresh(event)
+		module:UnregisterEvent("PLAYER_ENTERING_WORLD")
+		if scan then
+			scan(event)
+		else
+			module:PLAYER_ALIVE(event)
+		end
+	end
+	module:RegisterEvent("PLAYER_ALIVE", refresh)
+	module:RegisterEvent("PLAYER_ENTERING_WORLD", refresh)
+end
+
 function addon:OnEnable()
-	addon:RegisterEvent("PLAYER_ALIVE", OnPlayerAlive)
+	DataStore:RegisterStartupScan(addon, OnPlayerAlive)
 	addon:RegisterEvent("PLAYER_GUILD_UPDATE", OnPlayerGuildUpdate)				-- for gkick, gquit, etc..
 	addon:RegisterEvent("UNIT_FACTION", OnUnitFaction)
 	addon:RegisterEvent("GUILD_ROSTER_UPDATE", OnGuildRosterUpdate)
 	addon:RegisterEvent("CHAT_MSG_SYSTEM", OnChatMsgSystem)
 	addon:RegisterComm(commPrefix, GuildCommHandler)
 	OnUnitFaction("UNIT_FACTION", "player")
-	
-	if IsInGuild() then
-		local guild = GetGuildInfo("player")		-- will be nil in a standard login (called too soon), but ok for a reloadui.
-		if guild then
-			GuildBroadcast(MSG_ANNOUNCELOGIN, GetAlts(guild))
-			addon:SendMessage("DATASTORE_ANNOUNCELOGIN", guild)
-		end
-	end
+	OnPlayerGuildUpdate()
 end
 
 function addon:OnDisable()
+	CancelExchanges()
 	addon:UnregisterEvent("PLAYER_ALIVE")
+	addon:UnregisterEvent("PLAYER_ENTERING_WORLD")
 	addon:UnregisterEvent("PLAYER_GUILD_UPDATE")
 	addon:UnregisterEvent("UNIT_FACTION")
 	addon:UnregisterEvent("GUILD_ROSTER_UPDATE")
@@ -397,10 +485,11 @@ function addon:GetCharacters(realm, account)
 	
 	local out = {}
 	local accountKey, realmKey, charKey
+	local module = RegisteredModules.DataStore_Characters
 	for k, v in pairs(Characters) do
-		if v.faction and v.faction == "" then		-- this is an integrity check, may happen after a failed account sync.
-			Characters[k] = nil							-- kill the key, don't add it to the list.
-		else
+		local details = module and rawget(module.Characters, k)
+		local ready = not module or (type(details) == "table" and details.lastUpdate and details.name and details.level)
+		if ready and type(k) == "string" and type(v) == "table" and v.faction ~= "" then
 			accountKey, realmKey, charKey = addon:SplitKey(k)
 			
 			if accountKey and realmKey then
@@ -446,6 +535,7 @@ end
 
 function addon:GetGuild(name, realm, account)
 	name = name or GetGuildInfo("player")
+	if not name or name == "" then return end
 	local key = GetKey(name, realm, account)
 	
 	if Guilds[key] then		-- if the key is known, return it to caller, it can be passed to other modules 

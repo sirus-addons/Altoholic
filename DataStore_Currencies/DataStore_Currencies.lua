@@ -58,24 +58,26 @@ end
 
 -- *** Scanning functions ***
 local function ScanCurrencies()
+	if GetCurrencyListSize() == 0 then return end
 	SaveHeaders()
 	
-	local currencies = addon.ThisCharacter.Currencies
-	wipe(currencies)
-	
+	local currencies = {}
 	for i = 1, GetCurrencyListSize() do
-		local name, isHeader, _, _, _, count, _, _, itemID = GetCurrencyListInfo(i);
-
-		name = name or ""
-		if isHeader then
-			currencies[i] = "0|" .. name
-		else
-			currencies[i] = "1|" .. name .. "|" .. (count or 0) .. "|" .. (itemID or 0)
+		local name, isHeader, _, _, _, count, icon = GetCurrencyListInfo(i)
+		if name then
+			if isHeader then
+				currencies[#currencies + 1] = "0|" .. name
+			else
+				local link = GetCurrencyListLink(i)
+				local currencyID = link and link:match("currency:(%d+)")
+				local itemID = link and link:match("item:(%d+)")
+				currencies[#currencies + 1] = table.concat({ 1, name, count or 0, itemID or 0, icon or "", currencyID or 0 }, "|")
+			end
 		end
 	end
-	
 	RestoreHeaders()
-	
+	if #currencies == 0 then return end
+	addon.ThisCharacter.Currencies = currencies
 	addon.ThisCharacter.lastUpdate = time()
 end
 
@@ -91,11 +93,11 @@ end
 
 local function _GetCurrencyInfo(character, index)
 	local currency = character.Currencies[index]
-	local isHeader, name, count, itemID = strsplit("|", currency)
+	local isHeader, name, count, itemID, icon, currencyID = strsplit("|", currency)
 	
 	isHeader = (isHeader == "0" and true or nil)
 	
-	return isHeader, name, tonumber(count), tonumber(itemID)
+	return isHeader, name, tonumber(count), tonumber(itemID), icon ~= "" and icon or nil, tonumber(currencyID)
 end
 
 local function _GetCurrencyInfoByName(character, token)
@@ -144,19 +146,14 @@ local currencyIDs = {
 
 local function _GetCurrencyItemCount(character, searchedID)
 	if currencyIDs[searchedID] then
-		local isHeader, _, currencyCount, itemID
-		
+		local tokenName = GetItemInfo(searchedID)
 		for i = 1, #character.Currencies do
-			isHeader, _, currencyCount, itemID = strsplit("|", character.Currencies[i])
-		
-			if isHeader == "1" then
-				if tonumber(itemID) == searchedID then
-					return tonumber(currencyCount)
-				end
+			local header, name, count, itemID = _GetCurrencyInfo(character, i)
+			if not header and (itemID == searchedID or (itemID == 0 and tokenName == name)) then
+				return count or 0
 			end
 		end
 	end
-	
 	return 0
 end
 
@@ -178,9 +175,12 @@ function addon:OnInitialize()
 end
 
 function addon:OnEnable()
+	DataStore:RegisterStartupScan(addon, OnCurrencyDisplayUpdate)
 	addon:RegisterEvent("CURRENCY_DISPLAY_UPDATE", OnCurrencyDisplayUpdate)
 end
 
 function addon:OnDisable()
+	addon:UnregisterEvent("PLAYER_ALIVE")
+	addon:UnregisterEvent("PLAYER_ENTERING_WORLD")
 	addon:UnregisterEvent("CURRENCY_DISPLAY_UPDATE")
 end
