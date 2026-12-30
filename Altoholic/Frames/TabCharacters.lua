@@ -220,7 +220,8 @@ function ns:UpdateViewIcons()
 	end
 
 	local i = 1
-	for skillName, skill in pairs(DS:GetPrimaryProfessions(character)) do
+	for skillName in pairs(DS:GetPrimaryProfessions(character) or {}) do
+		if i > 4 then break end
 		local itemName = "AltoholicTabCharacters_Prof" .. i
 		local item = _G[itemName]
 		local spellID = DataStore:GetProfessionSpellID(skillName)
@@ -461,11 +462,11 @@ function ns:SetMode(mode)
 	elseif mode == VIEW_AUCTIONS then
 		Columns:Add(HELPFRAME_ITEM_TITLE, 220, function(self) addon.AuctionHouse:Sort(self, "name", "Auctions") end)
 		Columns:Add(HIGH_BIDDER, 160, function(self) addon.AuctionHouse:Sort(self, "highBidder", "Auctions") end)
-		Columns:Add(CURRENT_BID, 170, function(self) addon.AuctionHouse:Sort(self, "buyoutPrice", "Auctions") end)
+		Columns:Add(AUCTION_PRICE, 170, function(self) addon.AuctionHouse:Sort(self, "price", "Auctions") end)
 	
 	elseif mode == VIEW_BIDS then
 		Columns:Add(HELPFRAME_ITEM_TITLE, 220, function(self) addon.AuctionHouse:Sort(self, "name", "Bids") end)
 		Columns:Add(HIGH_BIDDER, 160, function(self) addon.AuctionHouse:Sort(self, "owner", "Bids") end)
-		Columns:Add(CURRENT_BID, 170, function(self) addon.AuctionHouse:Sort(self, "buyoutPrice", "Bids") end)
+		Columns:Add(AUCTION_PRICE, 170, function(self) addon.AuctionHouse:Sort(self, "price", "Bids") end)
 	end
 end

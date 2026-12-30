@@ -1,7 +1,8 @@
-﻿## Interface: 30300
+﻿## Interface: 50400
+## X-SIRUS-VERSION: 1
 ## Title: DataStore
-## Notes: |@Version: 2@|Main DataStore Module
-## Author: Thaoky (EU-Marécages de Zangar)
+## Notes: Main DataStore Module
+## Author: Sirus
 ## Version: 3.3.001
 ## OptionalDeps: Ace3, LibAboutPanel 
 ## SavedVariables: DataStoreDB

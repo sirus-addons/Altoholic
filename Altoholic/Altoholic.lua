@@ -28,6 +28,7 @@ Altoholic.ClassInfo = {
 	["SHAMAN"] = "|cFF2459FF",
 	["PALADIN"] = "|cFFF58CBA", 
 	["PRIEST"] = WHITE,
+	["MONK"] = "|cFF00FF96",
 	["DEATHKNIGHT"] = "|cFFC41F3B"
 }
 
@@ -273,7 +274,7 @@ end
 
 local function OnChatMsgSystem(event, arg)
 	if arg then
-		if tostring(arg1) == INSTANCE_SAVED then
+		if arg == INSTANCE_SAVED then
 			RequestRaidInfo()
 		end
 	end
@@ -318,13 +319,15 @@ function addon:OnEnable()
 	addon.Profiler:Init()
 	addon:InitTooltip()
 	
-	addon:RegisterEvent("PLAYER_ALIVE", OnPlayerAlive)
+	DataStore:RegisterStartupScan(addon, OnPlayerAlive)
 	addon:RegisterEvent("PLAYER_LOGOUT", OnPlayerLogout)
 	addon:RegisterEvent("UPDATE_INSTANCE_INFO", ScanSavedInstances)
 	addon:RegisterEvent("RAID_INSTANCE_WELCOME", OnRaidInstanceWelcome)
 
-	addon:RegisterEvent("AUCTION_HOUSE_SHOW", addon.AuctionHouse.OnShow)
-	addon:RegisterEvent("PLAYER_TALENT_UPDATE", addon.Talents.OnUpdate);
+	addon:RegisterMessage("DATASTORE_AUCTIONS_UPDATED", addon.AuctionHouse.InvalidateView)
+	addon:RegisterMessage("DATASTORE_BANK_UPDATED", addon.Containers.OnBankUpdate)
+	addon:RegisterMessage("DATASTORE_MAILS_UPDATED", addon.Mail.OnMailUpdate)
+	addon:RegisterMessage("DATASTORE_TALENTS_UPDATED", addon.Talents.OnUpdate)
 	
 	AltoholicFrameName:SetText("Altoholic |cFFFFFFFF".. addon.Version .. " by |cFF69CCF0Thaoky")
 
@@ -778,15 +781,11 @@ end
 
 
 -- *** Hooks ***
-local Orig_ChatEdit_InsertLink = ChatEdit_InsertLink
-
-function ChatEdit_InsertLink(text, ...)
-	if text and AltoholicFrame_SearchEditBox:IsVisible() then
-		local itemName = GetItemInfo(text)
-		if itemName and not DataStore_Crafts:IsTradeSkillWindowOpen() then
-			AltoholicFrame_SearchEditBox:Insert(itemName)
-			return true
-		end
-	end
-	return Orig_ChatEdit_InsertLink(text, ...)
-end
+hooksecurefunc("ChatEdit_InsertLink", function(text)
+	local search = AltoholicFrame_SearchEditBox
+	if type(text) ~= "string" or not search or not search:IsVisible() or ChatEdit_GetActiveWindow() then return end
+	if not text:find("item:", 1, true) or DataStore_Crafts:IsTradeSkillWindowOpen() then return end
+	if (MacroFrameText and MacroFrameText:HasFocus()) or (AuctionHouseFrame and AuctionHouseFrame:IsVisible()) or (BrowseName and BrowseName:IsVisible()) then return end
+	local itemName = GetItemInfo(text)
+	if itemName then search:Insert(itemName) end
+end)

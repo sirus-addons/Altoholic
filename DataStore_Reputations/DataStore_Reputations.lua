@@ -43,7 +43,7 @@ local function _GetReputationInfo(character, faction)
 	bottom = tonumber(bottom)
 	top = tonumber(top)
 	earned = tonumber(earned)
-	local rate = (earned - bottom) / (top - bottom) * 100
+	local rate = top > bottom and (earned - bottom) / (top - bottom) * 100 or 100
 
 	-- ex: "Revered", 15400, 21000, 73%
 	return BottomLevels[bottom], (earned - bottom), (top - bottom), rate 
@@ -78,12 +78,13 @@ function addon:OnInitialize()
 end
 
 function addon:OnEnable()
-	addon:RegisterEvent("PLAYER_ALIVE")
+	DataStore:RegisterStartupScan(addon)
 	addon:RegisterEvent("CHAT_MSG_COMBAT_FACTION_CHANGE")
 end
 
 function addon:OnDisable()
 	addon:UnregisterEvent("PLAYER_ALIVE")
+	addon:UnregisterEvent("PLAYER_ENTERING_WORLD")
 	addon:UnregisterEvent("CHAT_MSG_COMBAT_FACTION_CHANGE")
 end
 
@@ -93,35 +94,26 @@ end
 local headersState = {}
 
 local function SaveHeaders()
-	local headerCount = 0		-- use a counter to avoid being bound to header names, which might not be unique.
-	
-	for i = GetNumFactions(), 1, -1 do		-- 1st pass, expand all categories
-		local _, _, _, _, _, _, _,	_, isHeader, isCollapsed = GetFactionInfo(i)
-		if isHeader then
-			headerCount = headerCount + 1
-			if isCollapsed then
-				ExpandFactionHeader(i)
-				headersState[headerCount] = true
-			end
+	local index = 1
+	while index <= GetNumFactions() do
+		local _, _, _, _, _, _, _, _, isHeader, isCollapsed = GetFactionInfo(index)
+		if isHeader and isCollapsed then
+			headersState[#headersState + 1] = index
+			ExpandFactionHeader(index)
 		end
+		index = index + 1
 	end
 end
 
 local function RestoreHeaders()
-	local headerCount = 0
-	for i = GetNumFactions(), 1, -1 do
-		local _, _, _, _, _, _, _,	_, isHeader = GetFactionInfo(i)
-		if isHeader then
-			headerCount = headerCount + 1
-			if headersState[headerCount] then
-				CollapseFactionHeader(i)
-			end
-		end
+	for i = #headersState, 1, -1 do
+		CollapseFactionHeader(headersState[i])
 	end
 	wipe(headersState)
 end
 
 local function ScanReputations()
+	if GetNumFactions() == 0 then return end
 	SaveHeaders()
 
 	local factions = addon.ThisCharacter.Factions
@@ -129,7 +121,7 @@ local function ScanReputations()
 	
 	for i = 1, GetNumFactions() do		-- 2nd pass, data collection
 		local name, _, _, bottom, top, earned, _,	_, isHeader, _, hasRep = GetFactionInfo(i)
-		if (not isHeader) or (isHeader and hasRep) then
+		if name and bottom and top and earned and (not isHeader or hasRep) then
 			-- new in 3.0.2, headers may have rep, ex: alliance vanguard + horde expedition
 			factions[name] = bottom .. "|" .. top .. "|" .. earned
 		end

@@ -6,7 +6,6 @@ local BB = LibStub("LibBabble-Boss-3.0"):GetLookupTable()
 local BZ = LibStub("LibBabble-Zone-3.0"):GetLookupTable()
 local BI = LibStub("LibBabble-Inventory-3.0"):GetLookupTable()
 
-local WHITE		= "|cFFFFFFFF"
 local GREEN		= "|cFF00FF00"
 
 -- Simplified loot table containing item ID's only, based on AtlasLoot v5.09.00
@@ -1031,155 +1030,57 @@ function ns:FindUpgrade()
 	ParseLPTSet("CurrencyItems", Currency_OnMatch)
 end
 
-local tooltipLines			-- cache containing the text lines of the tooltip "+15 stamina, etc.."
-local rawItemStats			-- contains the raw stats of the item currently being searched, placed here to avoid creating/deleting the table during the search
-local currentItemStats		-- contains the stats of the item for which we'll try to find upgrades
+local classPrefix = ITEM_CLASSES_ALLOWED:match("^(.-)%%s")
 
-local classExcludedStats
-local classBaseStats
+local function ClassCanEquip(link, class)
+	local male = LOCALIZED_CLASS_NAMES_MALE[class]
+	local female = LOCALIZED_CLASS_NAMES_FEMALE[class]
+	if not classPrefix or not (male or female) then return true end
 
-local function AddCurrentlyEquippedItem(itemID, class)
-
+	AltoTooltip:ClearLines()
 	AltoTooltip:SetOwner(AltoholicFrame, "ANCHOR_LEFT")
-	local _, itemLink, _, itemLevel = GetItemInfo(itemID)
-	AltoTooltip:SetHyperlink(itemLink)
-	
-	local statLine = addon.Equipment.FormatStats[class]
-	local numLines = AltoTooltip:NumLines()
-	
-	local j=1
-	for _, BaseStat in pairs(classBaseStats) do
-		for i = 4, numLines do
-			local tooltipText = _G[ "AltoTooltipTextLeft" .. i]:GetText()
-			if tooltipText then
-				if string.find(tooltipText, BaseStat) ~= nil then
-					currentItemStats[BaseStat] = tonumber(string.sub(tooltipText, string.find(tooltipText, "%d+")))
-					statLine = string.gsub(statLine, "-s", WHITE .. currentItemStats[BaseStat], 1)
-					
-					rawItemStats[j] = currentItemStats[BaseStat] .. "|0"
-					break
-				end
-			end
+	AltoTooltip:SetHyperlink(link)
+	local allowed = true
+	for i = 2, AltoTooltip:NumLines() do
+		local line = _G["AltoTooltipTextLeft" .. i]
+		local text = line and line:GetText()
+		if text and text:find(classPrefix, 1, true) then
+			allowed = (male and text:find(male, 1, true)) or (female and text:find(female, 1, true))
+			break
 		end
-		if not currentItemStats[BaseStat] then
-			rawItemStats[j] = "0|0"
-		
-			currentItemStats[BaseStat] = 0 -- Set the current stat to zero if it was not found on the item
-			statLine = string.gsub(statLine, "-s", WHITE .. "0", 1)
-		end
-		j = j + 1
 	end
-	AltoTooltip:ClearLines();
-	
-	-- Save currently equipped item to the results table
-	addon.Search:AddResult( {
-		id = itemID,
-		iLvl = itemLevel,
-		dropLocation = "Currently equipped",
-		stat1 = rawItemStats[1],
-		stat2 = rawItemStats[2],
-		stat3 = rawItemStats[3],
-		stat4 = rawItemStats[4],
-		stat5 = rawItemStats[5],
-		stat6 = rawItemStats[6]
-	} )
+	AltoTooltip:ClearLines()
+	return allowed
 end
 
-local function MatchUpgradeByStats(itemID)
-	filters:SetSearchedItem(itemID)
-	if not filters:ItemPassesFilters() then 
-		filters:ClearSearchedItem()
-		return
-	end
-
-	AltoTooltip:ClearLines();	
-	AltoTooltip:SetOwner(AltoholicFrame, "ANCHOR_LEFT");
-	AltoTooltip:SetHyperlink(filters:GetSearchedItemInfo("itemLink"))
-	
-	-- save some time by trying to find out if the item could be excluded
-	wipe(tooltipLines)
-	for i = 4, AltoTooltip:NumLines() do	-- parse all tooltip lines, one by one, start at 4 since 1= item name, 2 = binds on.., 3 = type/slot/unique ..etc
-		-- in this first pass, save the lines into a cache, reused below
-		local tooltipLine = _G[ "AltoTooltipTextLeft" .. i]:GetText()
-		if tooltipLine then
-			if string.find(tooltipLine, L["Socket"]) == nil then
-				for _, v in pairs(classExcludedStats) do
-					--if string.find(tooltipLine, v, 1, true) ~= nil then return end
-					if string.find(tooltipLine, v) ~= nil then return end
-				end
-				tooltipLines[i] = tooltipLine
-			end
-		end
-	end
-	
-	local statFound
-	local j=1
-	for _, BaseStat in pairs(classBaseStats) do
-
-		statFound = nil
-		for i, tooltipText in pairs(tooltipLines) do
-			--if string.find(tooltipText, BaseStat, 1, true) ~= nil then
-			if string.find(tooltipText, BaseStat) ~= nil then
-				--local stat = tonumber(string.sub(tooltipText, string.find(tooltipText, "%d+")))
-				local stat = tonumber(string.match(tooltipText, "%d+"))
-				
-				rawItemStats[j] = stat .. "|" .. (stat - currentItemStats[BaseStat])
-				table.remove(tooltipLines, i)	-- remove the current entry, so it won't be parsed in the next loop cycle
-				statFound = true
-				break
-			end
-		end
-		
-		if not statFound then
-			rawItemStats[j] = "0|" .. (0 - currentItemStats[BaseStat])
-		end
-		j = j + 1
-	end
-	
-	local iLvl = filters:GetSearchedItemInfo("itemLevel")
-	filters:ClearSearchedItem()
-		
-	-- All conditions ok ? save it
-	return true, iLvl
-end
-
--- modify this one after 3.2, to use GetItemStats
 function ns:FindUpgradeByStats(currentID, class)
-	classExcludedStats = addon.Equipment.ExcludeStats[class]
-	classBaseStats = addon.Equipment.BaseStats[class]
-	
-	rawItemStats = {}
-	currentItemStats = {}
-	tooltipLines = {}
-	
-	AddCurrentlyEquippedItem(currentID, class)
-	
-	for Instance, BossList in pairs(lootTable) do		-- parse the loot table to find an upgrade
-		for Boss, LootList in pairs(BossList) do
-			for _, itemID in pairs(LootList) do
-			
-				local matches, itemLevel = MatchUpgradeByStats(itemID)
-				
-				if matches then
-					addon.Search:AddResult( {
-						id = itemID,
-						iLvl = itemLevel,
-						dropLocation = Instance .. ", " .. GREEN .. Boss,
-						stat1 = rawItemStats[1],
-						stat2 = rawItemStats[2],
-						stat3 = rawItemStats[3],
-						stat4 = rawItemStats[4],
-						stat5 = rawItemStats[5],
-						stat6 = rawItemStats[6]
-					} )
-				end
-			end
+	local stats = addon.Equipment:GetUpgradeStats(class)
+	if not stats or not currentID then return end
+	local _, link, _, level = GetItemInfo(currentID)
+	local equipped = link and GetItemStats(link)
+	if type(equipped) ~= "table" or not level then return end
+
+	local function AddItem(id, itemLevel, location, values)
+		local result = { id = id, iLvl = itemLevel, dropLocation = location }
+		for i, field in ipairs(stats.fields) do
+			local value = tonumber(values[field]) or 0
+			local original = tonumber(equipped[field]) or 0
+			result["stat" .. i] = value .. "|" .. (value - original)
 		end
+		addon.Search:AddResult(result)
 	end
-	
-	classExcludedStats = nil
-	classBaseStats = nil
-	currentItemStats = nil
-	tooltipLines = nil
-	rawItemStats = nil
+
+	AddItem(currentID, level, CURRENTLY_EQUIPPED, equipped)
+	ParseAltoholicLoots(function(instance, boss)
+		local itemLink = filters:GetSearchedItemInfo("itemLink")
+		local values = itemLink and GetItemStats(itemLink)
+		if type(values) ~= "table" then return end
+		for field in pairs(stats.excluded) do
+			if (tonumber(values[field]) or 0) > 0 then return end
+		end
+		if ClassCanEquip(itemLink, stats.class) then
+			AddItem(filters:GetSearchedItemInfo("itemID"), filters:GetSearchedItemInfo("itemLevel"), instance .. ", " .. GREEN .. boss, values)
+		end
+	end)
+	return true
 end

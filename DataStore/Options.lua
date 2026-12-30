@@ -133,8 +133,32 @@ function addon:AddOptionCategory(frame, name, parent)
 	InterfaceOptions_AddCategory(frame)
 end
 
+function addon:GetExchangeHint()
+	return L["Enable data exchange in DataStore options first."]
+end
+
 function addon:SetupOptions()
 	addon:AddOptionCategory(DataStoreGeneralOptions, addonName)
+	local exchange = CreateFrame("CheckButton", "DataStoreGeneralOptions_AllowExchange", DataStoreGeneralOptions, "UICheckButtonTemplate")
+	exchange:SetPoint("TOPLEFT", DataStoreGeneralOptions_Refresh, "BOTTOMLEFT", -3, -12)
+	exchange.text:SetText(L["Allow data exchange with other players"])
+	exchange:SetScript("OnShow", function(self)
+		self:SetChecked(addon:AllowsDataExchange())
+	end)
+	exchange:SetScript("OnClick", function(self)
+		addon:SetDataExchange(not not self:GetChecked())
+	end)
+	exchange:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetText(L["Allow data exchange with other players"])
+		GameTooltip:AddLine(L["Guild updates and private requests use this setting. Guild updates start on the next login."], 1, 1, 1, true)
+		GameTooltip:AddLine(L["With data exchange enabled, the recipient’s main character may receive the subject, message text, money amount and attachment details."], 1, 1, 1, true)
+		GameTooltip:AddLine(L["Turning off data exchange cancels messages waiting to be sent."], 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	exchange:SetScript("OnLeave", function()
+		GameTooltip:Hide()
+	end)
 	LibStub("LibAboutPanel").new(addonName, addonName);
 	addon:AddOptionCategory(DataStoreHelp, HELP_LABEL, addonName)	-- more categories will be added as the various modules' OnEnable() get called.
 

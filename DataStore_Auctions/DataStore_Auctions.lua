@@ -111,7 +111,7 @@ local function CheckExpiries()
 					timeLeft = 4	-- timeLeft is supposed to always be between 1 and 4, if it's not in this range, set it to the longest value (4 = more than 12 hours)
 				end
 
-				diff = time() - character.lastUpdate
+				diff = time() - (character.lastUpdate or time())
 				if diff > maxTimeLeft[timeLeft] then	-- has expired
 					table.remove(character[ahType], index)
 				end
@@ -130,14 +130,20 @@ function addon:OnInitialize()
 	DataStore:SetCharacterBasedMethod("GetAuctionHouseLastVisit")
 	DataStore:SetCharacterBasedMethod("GetAuctionHouseItemCount")
 	DataStore:SetCharacterBasedMethod("ClearAuctionEntries")
+	addon:SetupOptions()
+end
+
+local function WatchAuctionLists()
+	frame:RegisterCustomEvent("OWNED_AUCTIONS_UPDATED")
+	frame:RegisterCustomEvent("BIDS_UPDATED")
 end
 
 function addon:OnEnable()
 	if frame.RegisterCustomEvent then
 		frame:RegisterCustomEvent("AUCTION_HOUSE_SHOW")
 		frame:RegisterCustomEvent("AUCTION_HOUSE_CLOSED")
+		if AuctionHouseFrame and AuctionHouseFrame:IsShown() then WatchAuctionLists() end
 	end
-	addon:SetupOptions()
 	
 	if GetOption("AutoClearExpiredItems") == 1 then
 		addon:ScheduleTimer(CheckExpiries, 3)	-- check AH expiries 3 seconds later, to decrease the load at startup
@@ -148,70 +154,50 @@ function addon:OnDisable()
 	if frame.UnregisterCustomEvent then
 		frame:UnregisterCustomEvent("AUCTION_HOUSE_SHOW")
 		frame:UnregisterCustomEvent("AUCTION_HOUSE_CLOSED")
+		frame:UnregisterCustomEvent("OWNED_AUCTIONS_UPDATED")
+		frame:UnregisterCustomEvent("BIDS_UPDATED")
 	end
 end
 
--- *** Scanning functions ***
-local function ScanAuctions()
-	local AHZone = 0		-- 0 means faction AH
-	local zoneFaction = GetZonePVPInfo()	-- "friendly", "sanctuary", "contested" (PvP server) or nil (PvE server)
-	if ( zoneFaction ~= "friendly" ) and ( zoneFaction ~= "sanctuary" ) then
-		AHZone = 1			-- 1 means goblin AH
+local function ScanList(list, hasFullResults, getCount, getInfo)
+	if not hasFullResults or not hasFullResults() then return end
+	local total = getCount()
+	if type(total) ~= "number" or total < 0 or total % 1 ~= 0 then return end
+	local faction = GetZonePVPInfo()
+	local zone = (faction == "friendly" or faction == "sanctuary") and 0 or 1
+	local snapshot = {}
+	for i = 1, total do
+		local info = getInfo(i)
+		if type(info) ~= "table" or type(info.itemKey) ~= "table" then return end
+		local id, duration = info.itemKey.itemID, info.timeLeft or 3
+		if type(id) ~= "number" or id <= 0 or type(info.quantity) ~= "number" or info.quantity < 1
+			or type(duration) ~= "number" or duration < 0 or duration > 3 or duration % 1 ~= 0
+			or (info.bidder and type(info.bidder) ~= "string")
+			or (info.bidAmount and type(info.bidAmount) ~= "number")
+			or (info.buyoutAmount and type(info.buyoutAmount) ~= "number") then return end
+		snapshot[i] = format("%s|%s|%s|%s|%s|%s|%s", zone, id, info.quantity, info.bidder or "",
+			info.bidAmount or 0, (info.buyoutAmount or 0) * info.quantity, duration + 1)
 	end
-	
-	local character = addon.ThisCharacter
-	character.lastUpdate = time()
-	
-	_ClearAuctionEntries(character, "Auctions", AHZone)
-	
-	for i = 1, C_AuctionHouse.GetNumOwnedAuctions() do
-		local info = C_AuctionHouse.GetOwnedAuctionInfo(i)
+	if not hasFullResults() or getCount() ~= total then return end
 
-		if info and info.itemKey then
-			local count = info.quantity or 1
-		
-			table.insert(character.Auctions, format("%s|%s|%s|%s|%s|%s|%s", 
-				AHZone, info.itemKey.itemID, count, info.bidder or "", info.bidAmount or 0, (info.buyoutAmount or 0) * count, (info.timeLeft or 3) + 1))
-		end
-	end
+	local data = addon.ThisCharacter
+	_ClearAuctionEntries(data, list, zone)
+	local target = data[list]
+	for _, entry in ipairs(snapshot) do target[#target + 1] = entry end
+	data.lastUpdate = time()
+	data.lastVisitDate = date("%Y/%m/%d %H:%M")
+	addon:SendMessage("DATASTORE_AUCTIONS_UPDATED")
 end
 
-local function ScanBids()
-	local AHZone = 0		-- 0 means faction AH
-	local zoneFaction = GetZonePVPInfo()	-- "friendly", "sanctuary", "contested" (PvP server) or nil (PvE server)
-	if ( zoneFaction ~= "friendly" ) and ( zoneFaction ~= "sanctuary" ) then
-		AHZone = 1			-- 1 means goblin AH
-	end
-	
-	local character = addon.ThisCharacter
-	character.lastUpdate = time()
-	character.lastVisitDate = date("%Y/%m/%d %H:%M")
-	
-	_ClearAuctionEntries(character, "Bids", AHZone)
-	
-	for i = 1, C_AuctionHouse.GetNumBids() do
-		local info = C_AuctionHouse.GetBidInfo(i)
-			
-		if info and info.itemKey then
-			local count = info.quantity or 1
-		
-			table.insert(character.Bids, format("%s|%s|%s|%s|%s|%s|%s", 
-				AHZone, info.itemKey.itemID, count, info.bidder or "", info.bidAmount or 0, (info.buyoutAmount or 0) * count, (info.timeLeft or 3) + 1))
-		end
-	end
-end
-
--- *** EVENT HANDLERS ***
 frame:SetScript("OnEvent", function(self, event)
 	if event == "AUCTION_HOUSE_SHOW" then
-		self:RegisterCustomEvent("OWNED_AUCTIONS_UPDATED")
-		self:RegisterCustomEvent("BIDS_UPDATED")
+		WatchAuctionLists()
 	elseif event == "AUCTION_HOUSE_CLOSED" then
 		self:UnregisterCustomEvent("OWNED_AUCTIONS_UPDATED")
 		self:UnregisterCustomEvent("BIDS_UPDATED")
 	elseif event == "OWNED_AUCTIONS_UPDATED" then
-		ScanAuctions()
-	else
-		ScanBids()
+		ScanList("Auctions", C_AuctionHouse.HasFullOwnedAuctionResults, C_AuctionHouse.GetNumOwnedAuctions, C_AuctionHouse.GetOwnedAuctionInfo)
+	elseif event == "BIDS_UPDATED" then
+		ScanList("Bids", C_AuctionHouse.HasFullBidResults, C_AuctionHouse.GetNumBids, C_AuctionHouse.GetBidInfo)
 	end
 end)

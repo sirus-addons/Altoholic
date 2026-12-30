@@ -79,11 +79,12 @@ local compressionMode = 1
 local importedChars
 
 local function Whisper(player, messageType, ...)
+	if not DataStore:AllowsDataExchange() then return end
 	local serializedData = Altoholic:Serialize(messageType, ...)
 	--DEFAULT_CHAT_FRAME:AddMessage(strlen(serializedData))
 	
 	-- if compressionMode == 1 then				-- no comp
-		Altoholic:SendCommMessage("AltoShare", serializedData, "WHISPER", player)
+		DataStore:SendExchange("AltoShare", serializedData, "WHISPER", player)
 		
 	-- elseif compressionMode == 2 then		-- comp huff
 		-- local compData = LibComp:CompressHuffman(serializedData)
@@ -126,6 +127,7 @@ local function SetStatus(text)
 end
 
 function Altoholic:AccSharingHandler(prefix, message, distribution, sender)
+	if not DataStore:AllowsDataExchange() then return end
 	-- 	since Ace 3 communication handlers cannot be enabled/disabled on the fly, 
 	--	let's use a function pointer to either an empty function, or the normal one
 	local self = Altoholic.Comm.Sharing
@@ -172,6 +174,11 @@ function Altoholic.Comm.Sharing:ActiveHandler(prefix, message, distribution, sen
 end
 
 function Altoholic.Comm.Sharing:Request()
+	if not DataStore:AllowsDataExchange() then
+		self.SharingInProgress = nil
+		SetStatus(DataStore:GetExchangeHint())
+		return
+	end
 
 	local account = AltoAccountSharing_AccNameEditBox:GetText()
 	if not account or strlen(account) == 0 then 		-- account name cannot be empty
@@ -201,6 +208,11 @@ local function ImportCharacters()
 end
 
 function Altoholic.Comm.Sharing:RequestNext(player)
+	if not DataStore:AllowsDataExchange() then
+		self.SharingInProgress = nil
+		SetStatus(DataStore:GetExchangeHint())
+		return
+	end
 	self.NetDestCurItem = self.NetDestCurItem + 1
 	local index = self.NetDestCurItem
 

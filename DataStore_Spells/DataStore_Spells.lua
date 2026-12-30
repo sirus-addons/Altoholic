@@ -29,11 +29,13 @@ local AddonDB_Defaults = {
 
 -- ** Mixins **
 local function _GetNumSpells(character, school)
-	return #character.Spells[school]
+	return #(character.Spells[school] or {})
 end
 	
 local function _GetSpellInfo(character, school, index)
-	local spellID, rank = strsplit("|", character.Spells[school][index])
+	local entry = character.Spells[school] and character.Spells[school][index]
+	if not entry then return end
+	local spellID, rank = strsplit("|", entry)
 	return tonumber(spellID), rank
 end
 
@@ -63,50 +65,49 @@ function addon:OnInitialize()
 	DataStore:SetCharacterBasedMethod("IsSpellKnown")
 end
 	
-function addon:OnEnable()
-	addon:RegisterEvent("PLAYER_ALIVE")
-	addon:RegisterEvent("LEARNED_SPELL_IN_TAB")
-end
-
-function addon:OnDisable()
-	addon:UnregisterEvent("PLAYER_ALIVE")
-	addon:UnregisterEvent("LEARNED_SPELL_IN_TAB")
-end
-
--- *** Scanning functions ***
-local function ScanSpellTab(tabID)
-	local tabName, _, offset, numSpells = GetSpellTabInfo(tabID);
-	if not tabName then return end
-	
-	local spells = addon.ThisCharacter.Spells
-	wipe(spells[tabName])
-	
-	local spell, rank, link, spellID
-	
-	for s = offset + 1, offset + numSpells do
-		spell, rank = GetSpellName(s, BOOKTYPE_SPELL);
-		if spell and rank then
-			link = GetSpellLink(spell, rank)
-			if link then
-				spellID = tonumber(link:match("spell:(%d+)"))
-				table.insert(spells[tabName], spellID .. "|" .. rank)		-- ex: "43017|Rank 1",
+local function ScanSpells()
+	local spells = {}
+	for tab = 1, GetNumSpellTabs() do
+		local name, _, offset, count = GetSpellTabInfo(tab)
+		if not name or not offset or not count then return end
+		local school = spells[name] or {}
+		spells[name] = school
+		for slot = offset + 1, offset + count do
+			local kind, id = GetSpellBookItemInfo(slot, BOOKTYPE_SPELL)
+			if kind == "SPELL" and id then
+				local _, rank = GetSpellBookItemName(slot, BOOKTYPE_SPELL)
+				school[#school + 1] = id .. "|" .. (rank or "")
+			elseif kind == "FLYOUT" and id then
+				local _, _, numSlots, known = GetFlyoutInfo(id)
+				if known then
+					for i = 1, numSlots do
+						local spellID, overrideID, learned = GetFlyoutSlotInfo(id, i)
+						if learned and spellID then
+							local activeID = overrideID and overrideID > 0 and overrideID or spellID
+							local _, rank = GetSpellInfo(activeID)
+							school[#school + 1] = activeID .. "|" .. (rank or "")
+						end
+					end
+				end
 			end
 		end
 	end
-end
-
-local function ScanSpells()
-	for tabID = 1, GetNumSpellTabs() do
-		ScanSpellTab(tabID)
+	if not next(spells) then return end
+	local cache = addon.ThisCharacter.Spells
+	wipe(cache)
+	for name, school in pairs(spells) do
+		cache[name] = school
 	end
 	addon.ThisCharacter.lastUpdate = time()
 end
 
--- *** EVENT HANDLERS ***
-function addon:PLAYER_ALIVE()
-	ScanSpells()
+function addon:OnEnable()
+	DataStore:RegisterStartupScan(addon, ScanSpells)
+	addon:RegisterEvent("SPELLS_CHANGED", ScanSpells)
 end
 
-function addon:LEARNED_SPELL_IN_TAB()
-	ScanSpells()
+function addon:OnDisable()
+	addon:UnregisterEvent("PLAYER_ALIVE")
+	addon:UnregisterEvent("PLAYER_ENTERING_WORLD")
+	addon:UnregisterEvent("SPELLS_CHANGED")
 end

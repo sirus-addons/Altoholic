@@ -38,17 +38,6 @@ local function GetOption(option)
 	return addon.db.global.Options[option]
 end
 
-local function GetQuestLogIndexByName(name)
-	-- helper function taken from QuestGuru
-	for i = 1, GetNumQuestLogEntries() do
-		local title = GetQuestLogTitle(i);
-		if title == strtrim(name) then
-			return i
-		end
-	end
-end
-
--- *** Scanning functions ***
 local headersState = {}
 
 local function SaveHeaders()
@@ -99,16 +88,19 @@ local function ScanQuests()
 
 	local RewardsCache = {}
 	for i = 1, GetNumQuestLogEntries() do
-		local title, _, questTag, groupSize, isHeader, _, isComplete = GetQuestLogTitle(i);
+		local title, level, questTag, groupSize, isHeader, _, isComplete, _, questID = GetQuestLogTitle(i)
 		
 		if isHeader then
 			quests[i] = "0|" .. (title or "")
 		else
 			SelectQuestLogEntry(i)
 			local money = GetQuestLogRewardMoney()
-			quests[i] = format("1|%s|%d|%d|%d", questTag or "", groupSize, money, isComplete or 0)
+			quests[i] = format("1|%s|%d|%d|%d", questTag or "", groupSize or 0, money or 0, isComplete == true and 1 or isComplete or 0)
 			links[i] = GetQuestLink(i)
-			
+			if not links[i] then
+				links[i] = questID and title and format("|cffffff00|Hquest:%d:%d|h[%s]|h|r", questID, level or 0, title) or title or UNKNOWN
+			end
+
 			wipe(RewardsCache)
 			local num = GetNumQuestLogChoices()		-- these are the actual item choices proposed to the player
 			if num > 0 then
@@ -164,17 +156,25 @@ local function ScanQuests()
 end
 
 local function RefreshQuestHistory()
-	-- called 5 seconds after login, if the current character already has an history, one that was saved in the same build, then it's safe to refresh it automatically
-	local thisChar = addon.ThisCharacter
-	if not thisChar.HistoryLastUpdate then return end	-- never scanned the history before ? exit
-	
-	local _, version = GetBuildInfo()
-	if version and thisChar.HistoryBuild and version == thisChar.HistoryBuild then	-- proceed if version is the same as the one saved in the db
-		QueryQuestsCompleted()
+	local char = addon.ThisCharacter
+	local quests = {}
+	GetQuestsCompleted(quests)
+	if not next(quests) and next(char.History) then return end
+
+	local count = 0
+	wipe(char.History)
+	for id, completed in pairs(quests) do
+		if completed then
+			char.History[id] = true
+			count = count + 1
+		end
 	end
+	char.HistoryBuild = select(2, GetBuildInfo())
+	char.HistorySize = count
+	char.HistoryLastUpdate = time()
+	return true
 end
 
--- *** Event Handlers ***
 local function OnPlayerAlive()
 	ScanQuests()
 end
@@ -190,48 +190,17 @@ local function OnUnitQuestLogChanged(event, unit)			-- triggered when accepting/
 	end
 end
 
-local lastCompleteQuestLink
-
-local function OnQuestComplete()
-	if GetOption("TrackTurnIns") ~= 1 then return end
-	
-	-- "QUEST_COMPLETE" is triggered when the UI reaches the page where a player can click on the "Complete" Button.
-	-- At this point, only detect which quest we're dealing with, and save its link
-	local num = GetQuestLogIndexByName(GetTitleText());
-	if num then
-		lastCompleteQuestLink = GetQuestLink(num)		-- or save quest id
+local function OnQuestTurnedIn(event, id)
+	if not id or GetOption("TrackTurnIns") ~= 1 then return end
+	local char = addon.ThisCharacter
+	if not char.History[id] then
+		char.HistorySize = char.HistorySize + 1
 	end
+	char.History[id] = true
+	char.HistoryLastUpdate = time()
+	addon:SendMessage("DATASTORE_QUEST_TURNED_IN", id)
 end
 
-local queryVerbose
-
-local function OnQuestQueryComplete()
-	local thisChar = addon.ThisCharacter
-	local history = thisChar.History
-	local quests = {}
-	GetQuestsCompleted(quests)
-	if next(quests) then
-		wipe(history)
-	end
-	
-	local count = 0
-	for questID in pairs(quests) do
-		history[questID] = true
-		count = count + 1
-	end
-	
-	local _, version = GetBuildInfo()				-- save the current build, to know if we can requery and expect immediate execution
-	thisChar.HistoryBuild = version
-	thisChar.HistorySize = count
-	thisChar.HistoryLastUpdate = time()
-	
-	if queryVerbose then
-		addon:Print("Quest history successfully retrieved!")
-		queryVerbose = nil
-	end
-end
-
--- ** Mixins **
 local function _GetQuestLogSize(character)
 	return #character.Quests
 end
@@ -285,8 +254,9 @@ local function _GetQuestInfo(link)
 end
 
 local function _QueryQuestHistory()
-	QueryQuestsCompleted()		-- this call triggers "QUEST_QUERY_COMPLETE"
-	queryVerbose = true
+	if RefreshQuestHistory() then
+		addon:Print("Quest history successfully retrieved!")
+	end
 end
 
 local function _GetQuestHistory(character)
@@ -328,10 +298,9 @@ function addon:OnInitialize()
 end
 
 function addon:OnEnable()
-	addon:RegisterEvent("PLAYER_ALIVE", OnPlayerAlive)
+	DataStore:RegisterStartupScan(addon, OnPlayerAlive)
 	addon:RegisterEvent("UNIT_QUEST_LOG_CHANGED", OnUnitQuestLogChanged)
-	addon:RegisterEvent("QUEST_COMPLETE", OnQuestComplete)
-	addon:RegisterEvent("QUEST_QUERY_COMPLETE", OnQuestQueryComplete)
+	addon:RegisterEvent("QUEST_TURNED_IN", OnQuestTurnedIn)
 	
 	addon:SetupOptions()
 	
@@ -342,20 +311,8 @@ end
 
 function addon:OnDisable()
 	addon:UnregisterEvent("PLAYER_ALIVE")
+	addon:UnregisterEvent("PLAYER_ENTERING_WORLD")
 	addon:UnregisterEvent("UNIT_QUEST_LOG_CHANGED")
-	addon:UnregisterEvent("QUEST_QUERY_COMPLETE")
+	addon:UnregisterEvent("QUEST_TURNED_IN")
+	addon:UnregisterEvent("QUEST_LOG_UPDATE")
 end
-
--- *** Hooks ***
-
-hooksecurefunc("GetQuestReward", function()
-	if lastCompleteQuestLink then			-- if there's a valid link
-		local questID = lastCompleteQuestLink:match("quest:(%d+):")
-		questID = tonumber(questID)
-		if questID then
-			addon.ThisCharacter.History[questID] = true		-- mark the current quest ID as completed
-			addon:SendMessage("DATASTORE_QUEST_TURNED_IN", questID)		-- trigger the DS event
-		end
-		lastCompleteQuestLink = nil
-	end
-end)

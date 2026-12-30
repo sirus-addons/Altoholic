@@ -239,7 +239,7 @@ local function GetItemCount(searchedID)
 				if addon.Options:Get("TooltipGuildBankCountPerTab") == 1 then
 					local tabCounters = {}
 					
-					for tabID = 1, 6 do 
+					for tabID = 1, MAX_GUILDBANK_TABS do
 						local tabCount = DataStore:GetGuildBankTabItemCount(guildKey, tabID, searchedID)
 						if tabCount > 0 then
 							table.insert(tabCounters,  format("%s: %s", WHITE .. DataStore:GetGuildBankTabName(guildKey, tabID), TEAL..tabCount))

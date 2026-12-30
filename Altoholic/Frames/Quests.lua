@@ -201,6 +201,7 @@ function ns:Link_OnEnter(frame)
 	if not link then return end
 
 	local questName, questID, level = DS:GetQuestInfo(link)
+	if not questID or not level then return end
 	if IsAddOnLoaded("Odyssey") and IsAddOnLoaded("OdysseyQuests") then
 		Odyssey:ShowQuestTooltip(frame, questID)
 		return

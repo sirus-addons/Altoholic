@@ -32,6 +32,7 @@ local AddonDB_Defaults = {
 local CriteriaCache = {}
 
 local function ScanSingleAchievement(id, isCompleted, month, day, year)
+	if not id then return end
 	addon.ThisCharacter.lastUpdate = time()
 	local Achievements = addon.ThisCharacter.Achievements
 	
@@ -42,7 +43,9 @@ local function ScanSingleAchievement(id, isCompleted, month, day, year)
 	
 	if isCompleted then
 		Achievements[id] = true		-- true when completed, all criterias are completed thus
-		addon.ThisCharacter.CompletionDates[id] = format("%d:%d:%d", month, day, year)
+		if month and day and year then
+			addon.ThisCharacter.CompletionDates[id] = format("%d:%d:%d", month, day, year)
+		end
 		return
 	end
 
@@ -55,7 +58,7 @@ local function ScanSingleAchievement(id, isCompleted, month, day, year)
 	   if critCompleted then 
 	      table.insert(CriteriaCache, tostring(j))
 	   else                  
-	      if reqQuantity > 1 then
+	      if reqQuantity and reqQuantity > 1 and quantity and quantity > 0 then
 	         table.insert(CriteriaCache, j .. ":" .. quantity)
 	      end
 	   end
@@ -82,8 +85,9 @@ local function ScanAllAchievements()
 			-- track previous steps of a progressive achievements
 			prevID = GetPreviousAchievement(achievementID)
 			
-			while type(prevID) ~= "nil" do
+			while prevID and prevID > 0 and prevID ~= achievementID do
 				achievementID, _, _, achCompleted, month, day, year = GetAchievementInfo(prevID);
+				if not achievementID then break end
 				ScanSingleAchievement(achievementID, achCompleted, month, day, year)
 				prevID = GetPreviousAchievement(achievementID)
 			end
@@ -182,12 +186,12 @@ local function _GetAchievementLink(character, achievementID)
 		local isComplete
 		local numCriteria = GetAchievementNumCriteria(achievementID)
 		
-		for criteriaIndex = 1, numCriteria do			-- browse all criterias
+		for criteriaIndex = 1, min(numCriteria, 128) do
 			local index = ceil(criteriaIndex / 32)		-- store in bitset[1], [2] ..
 			
 			_, isComplete = _GetCriteriaInfo(character, achievementID, criteriaIndex)
 			if isComplete then
-				local pos = mod(criteriaIndex, 32)		-- pos must be within [1 .. 32]
+				local pos = criteriaIndex % 32
 				pos = (pos == 0) and 32 or pos			-- if the modulo leads to 0, change it to 32
 				bitset[index] = bitset[index] + (2^(pos-1))		-- I'll change this to use bit functions later on, for the time being, this works fine.
 			end
@@ -223,12 +227,13 @@ function addon:OnInitialize()
 end
 
 function addon:OnEnable()
-	addon:RegisterEvent("PLAYER_ALIVE")
+	DataStore:RegisterStartupScan(addon)
 	addon:RegisterEvent("ACHIEVEMENT_EARNED")
 end
 
 function addon:OnDisable()
 	addon:UnregisterEvent("PLAYER_ALIVE")
+	addon:UnregisterEvent("PLAYER_ENTERING_WORLD")
 	addon:UnregisterEvent("ACHIEVEMENT_EARNED")
 end
 
@@ -237,13 +242,15 @@ end
 function addon:PLAYER_ALIVE()
 	ScanAllAchievements()
 	ScanProgress()
-	addon.ThisCharacter.guid = strsub(UnitGUID("player"), 3)	-- get rid at the 0x at the beginning of the string
+	local link = GetAchievementLink(6)
+	local guid = UnitGUID("player")
+	addon.ThisCharacter.guid = link and link:match("achievement:%d+:([^:]+):") or guid and guid:gsub("^0x", "")
 end
 
 function addon:ACHIEVEMENT_EARNED(self, id)
 	if id then
 		local _, _, _, achCompleted, month, day, year = GetAchievementInfo(id)
-		ScanSingleAchievement(id, true, month, day, year)
+		ScanSingleAchievement(id, achCompleted, month, day, year)
 		ScanProgress()
 	end
 end

@@ -66,36 +66,16 @@ local function GetVersion()
 end
 
 -- *** Scanning functions ***
-local function ScanTalents()
-
-	local level = UnitLevel("player")
-	if not level or level < 10 then return end		-- don't scan anything for low level characters
-
-	local char = addon.ThisCharacter
-	local _, englishClass = UnitClass("player")
-	
-	char.ActiveTalents = GetActiveTalentGroup()		-- returns 1 or 2
-	char.Class = englishClass
-	
-	wipe(char.TalentTrees)
-	
-	local points = {}
-	
-	for specNum = 1, 2 do												-- primary and secondary specs
-		for tabNum = 1, GetNumTalentTabs() do						-- all tabs
-			local name, _, pointsSpent = GetTalentTabInfo( tabNum, nil, nil, specNum );
-			table.insert(points, pointsSpent)
-			
-			for talentNum = 1, GetNumTalents(tabNum) do			-- all talents
-				local _, _, _, _, currentRank = GetTalentInfo( tabNum, talentNum, nil, nil, specNum )
-
-				char.TalentTrees[name .."|" .. specNum][talentNum] = currentRank
-			end
-		end
+local function IconName(path)
+	if path and strlower(strsub(path, 1, #TALENT_ICON_PATH)) == strlower(TALENT_ICON_PATH) then
+		return strsub(path, #TALENT_ICON_PATH + 1)
 	end
-	
-	char.PointsSpent = table.concat(points, ",")
-	char.lastUpdate = time()
+	return path or "INV_Misc_QuestionMark"
+end
+
+local function IconPath(name)
+	name = name or "INV_Misc_QuestionMark"
+	return name:find("\\", 1, true) and name or TALENT_ICON_PATH .. name
 end
 
 local function ScanTalentReference()
@@ -120,18 +100,17 @@ local function ScanTalentReference()
 		local ti = ref.Trees[talentTabName]		-- ti for talent info
 
 		ti.background = fileName
-		ti.icon = string.gsub(icon, TALENT_ICON_PATH, "")
+		ti.icon = IconName(icon)
+		wipe(ti.talents)
+		wipe(ti.prereqs)
 			
 		for talentNum = 1, GetNumTalents(tabNum) do
 			local nameTalent, iconPath, tier, column, _, maximumRank = GetTalentInfo(tabNum, talentNum, nil, nil, 1 )
 
-			-- all paths start with this prefix, let's hope blue does not change this :)
-			-- saves a lot of memory not to keep the full path for each talent (about 16k in total for all classes)
-			iconPath = string.gsub(iconPath, TALENT_ICON_PATH, "")
-			
+			iconPath = IconName(iconPath)
 			local link = GetTalentLink(tabNum, talentNum)
-			local id = tonumber(link:match("talent:(%d+)"))
-			
+			local id = link and tonumber(link:match("talent:(%d+)")) or 0
+
 			ti.talents[talentNum] = id .. "|" .. nameTalent .. "|" .. iconPath .. "|" .. tier .. "|" ..  column .. "|" .. maximumRank
 			
 			local prereqTier, prereqColumn = GetTalentPrereqs(tabNum, talentNum)		-- talent prerequisites
@@ -146,44 +125,60 @@ local function ScanTalentReference()
 	ref["Order"] = table.concat(order, ",")
 end
 
-local function ScanGlyphs()
-	-- GLYPHTYPE_MAJOR = 1;
-	-- GLYPHTYPE_MINOR = 2;
-
-	--		1
-	--	3		5
-	--	6		4
-	--		2
-
-	local glyphs = addon.ThisCharacter.Glyphs
-	wipe(glyphs)
-	
-	local enabled, glyphType, spell, icon, glyphID
-	local link, index
-	
-	for specNum = 1, 2 do
-		for i = 1, NUM_GLYPH_SLOTS do
-			index = ((specNum - 1) * NUM_GLYPH_SLOTS) + i
-	      
-		   enabled, glyphType, spell, icon = GetGlyphSocketInfo(i, specNum)
-			link = GetGlyphLink(i, specNum)
-			if link then
-				_, glyphID = link:match("glyph:(%d+):(%d+)")
-			end
-			
-			glyphID = glyphID or 0
-			glyphType = glyphType or 0
-			enabled = enabled or 0
-			spell = spell or ""
-			icon = icon or ""
-			
-			glyphs[index] = enabled .."|" .. glyphType .. "|" .. spell .. "|" .. icon .. "|" .. glyphID
-		end
+local function ScanGlyphs(char, group, source)
+	for i = 1, NUM_GLYPH_SLOTS do
+		local enabled, glyphType, _, spell, icon = GetGlyphSocketInfo(i, source)
+		local link = spell and GetGlyphLink(i, source)
+		local glyphID = link and link:match("glyph:%d+:(%d+)")
+		local index = (group - 1) * NUM_GLYPH_SLOTS + i
+		char.Glyphs[index] = table.concat({ enabled and enabled ~= 0 and 1 or 0, glyphType or 0, spell or "", icon or "", glyphID or 0 }, "|")
 	end
-	
-	addon.ThisCharacter.lastUpdate = time()
 end
 
+local function ScanTalents()
+	if UnitLevel("player") < 10 or GetNumTalentTabs() == 0 or not C_Talent.IsSpecInfoLoaded() then return end
+
+	local char = addon.ThisCharacter
+	local active = C_Talent.GetActiveTalentGroup()
+	local viewed = C_Talent.GetLastSecondTalentGroup()
+	local count = C_Talent.GetNumTalentGroups()
+	if not active or active < 1 or active > count then return end
+
+	local _, class = UnitClass("player")
+	local ref = addon.ref.global[class]
+	if not ref.Order or ref.Version ~= GetVersion() or ref.Locale ~= GetLocale() then
+		ScanTalentReference()
+	end
+
+	char.ActiveTalents = active
+	char.Class = class
+	char.TalentGroupCount = count
+	char.ScannedGroups = char.ScannedGroups or {}
+	local points = {}
+	for group = 1, count do
+		local source = group == active and 1 or group == viewed and 2
+		local spent = { C_Talent.GetTalentGroupPointSpent(group) }
+		for tab = 1, GetNumTalentTabs() do
+			if source then
+				local tree, _, total = GetTalentTabInfo(tab, false, false, source)
+				local ranks = char.TalentTrees[tree .. "|" .. group]
+				wipe(ranks)
+				for i = 1, GetNumTalents(tab) do
+					ranks[i] = select(5, GetTalentInfo(tab, i, false, false, source)) or 0
+				end
+				spent[tab] = total
+			end
+			points[#points + 1] = spent[tab] or 0
+		end
+		if source then
+			ScanGlyphs(char, group, source)
+			char.ScannedGroups[group] = true
+		end
+	end
+	char.PointsSpent = table.concat(points, ",")
+	char.lastUpdate = time()
+	addon:SendMessage("DATASTORE_TALENTS_UPDATED")
+end
 
 -- ** Mixins **
 local function _GetReferenceTable()
@@ -232,7 +227,7 @@ local function _GetTreeInfo(class, tree)
 	local t = _GetTreeReference(class, tree)
 	
 	if t then
-		return TALENT_ICON_PATH..(t.icon or "INV_Misc_QuestionMark"), BACKGROUND_PATH .. t.background
+		return IconPath(t.icon), BACKGROUND_PATH .. (t.background or "")
 	end
 end
 
@@ -250,6 +245,7 @@ local function _GetTreeNameByID(class, id)
 end
 
 local function _GetTalentLink(id, rank, name)
+	if not id or id == 0 then return end
 	return format("|cff4e96f7|Htalent:%s:%s|h[%s]|h|r", id, (rank-1), name)
 end
 
@@ -270,7 +266,7 @@ local function _GetTalentInfo(class, tree, index)
 	
 	local id, name, icon, tier, column, maximumRank	= strsplit("|", talentInfo)
 	
-	return tonumber(id), name, TALENT_ICON_PATH..icon, tonumber(tier), tonumber(column), tonumber(maximumRank)
+	return tonumber(id), name, IconPath(icon), tonumber(tier), tonumber(column), tonumber(maximumRank)
 end
 
 local function _GetTalentRank(character, tree, specNum, index)
@@ -281,7 +277,16 @@ local function _GetActiveTalents(character)
 	return character.ActiveTalents
 end
 
+local function _GetTalentGroupCount(character)
+	return character.TalentGroupCount or 2
+end
+
+local function _IsTalentGroupKnown(character, group)
+	return not character.ScannedGroups or character.ScannedGroups[group] == true
+end
+
 local function _GetNumPointsSpent(character, tree, specNum)
+	if not character.Class or not character.PointsSpent then return 0 end
 	local index = 1
 	for treeName in _GetClassTrees(character.Class) do
 		if treeName == tree then
@@ -317,7 +322,8 @@ local function _GetGlyphInfo(character, specNum, index)
 end
 	
 local function _GetGlyphLink(id, spell, glyphID)
-	local name = GetSpellInfo(spell)
+	if not glyphID or glyphID == 0 then return GetSpellLink(spell) end
+	local name = GetSpellInfo(spell) or UNKNOWN
 	return format("|cff66bbff|Hglyph:2%s:%s|h[%s]|h|r", id, glyphID, name)
 end
 
@@ -335,6 +341,8 @@ local PublicMethods = {
 	GetTalentInfo = _GetTalentInfo,
 	GetTalentRank = _GetTalentRank,
 	GetActiveTalents = _GetActiveTalents,
+	GetTalentGroupCount = _GetTalentGroupCount,
+	IsTalentGroupKnown = _IsTalentGroupKnown,
 	GetNumPointsSpent = _GetNumPointsSpent,
 	GetTalentPrereqs = _GetTalentPrereqs,
 	GetGlyphInfo = _GetGlyphInfo,
@@ -348,29 +356,32 @@ function addon:OnInitialize()
 	DataStore:RegisterModule(addonName, addon, PublicMethods)
 	DataStore:SetCharacterBasedMethod("GetTalentRank")
 	DataStore:SetCharacterBasedMethod("GetActiveTalents")
+	DataStore:SetCharacterBasedMethod("GetTalentGroupCount")
+	DataStore:SetCharacterBasedMethod("IsTalentGroupKnown")
 	DataStore:SetCharacterBasedMethod("GetNumPointsSpent")
 	DataStore:SetCharacterBasedMethod("GetGlyphInfo")
 end
 
+local talentEvents = CreateFrame("Frame")
+talentEvents:SetScript("OnEvent", ScanTalents)
+
 function addon:OnEnable()
-	addon:RegisterEvent("PLAYER_ALIVE")
+	DataStore:RegisterStartupScan(addon, ScanTalents)
 	addon:RegisterEvent("PLAYER_TALENT_UPDATE", ScanTalents)
-	addon:RegisterEvent("GLYPH_ADDED", ScanGlyphs)
-	addon:RegisterEvent("GLYPH_REMOVED", ScanGlyphs)
-	addon:RegisterEvent("GLYPH_UPDATED", ScanGlyphs)
+	addon:RegisterEvent("GLYPH_ADDED", ScanTalents)
+	addon:RegisterEvent("GLYPH_REMOVED", ScanTalents)
+	addon:RegisterEvent("GLYPH_UPDATED", ScanTalents)
+	talentEvents:RegisterCustomEvent("PLAYER_TALENT_UPDATE_EX")
+	talentEvents:RegisterCustomEvent("PLAYER_TALENT_ACTIVE_GROUP_REFRESH")
 end
 
 function addon:OnDisable()
 	addon:UnregisterEvent("PLAYER_ALIVE")
+	addon:UnregisterEvent("PLAYER_ENTERING_WORLD")
 	addon:UnregisterEvent("PLAYER_TALENT_UPDATE")
 	addon:UnregisterEvent("GLYPH_ADDED")
 	addon:UnregisterEvent("GLYPH_REMOVED")
 	addon:UnregisterEvent("GLYPH_UPDATED")
-end
-
--- *** EVENT HANDLERS ***
-function addon:PLAYER_ALIVE()
-	ScanTalents()
-	ScanTalentReference()
-	ScanGlyphs()
+	talentEvents:UnregisterCustomEvent("PLAYER_TALENT_UPDATE_EX")
+	talentEvents:UnregisterCustomEvent("PLAYER_TALENT_ACTIVE_GROUP_REFRESH")
 end

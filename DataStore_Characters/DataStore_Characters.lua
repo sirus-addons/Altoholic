@@ -147,6 +147,7 @@ local ClassColors = {
 	["SHAMAN"] = "|cFF2459FF",
 	["PALADIN"] = "|cFFF58CBA", 
 	["PRIEST"] = "|cFFFFFFFF",
+	["MONK"] = "|cFF00FF96",
 	["DEATHKNIGHT"] = "|cFFC41F3B"
 }
 
@@ -305,7 +306,7 @@ function addon:OnInitialize()
 end
 
 function addon:OnEnable()
-	addon:RegisterEvent("PLAYER_ALIVE", OnPlayerAlive)
+	DataStore:RegisterStartupScan(addon, OnPlayerAlive)
 	addon:RegisterEvent("PLAYER_LOGOUT", OnPlayerLogout)
 	addon:RegisterEvent("PLAYER_LEVEL_UP")
 	addon:RegisterEvent("PLAYER_MONEY", OnPlayerMoney)
@@ -324,6 +325,7 @@ end
 
 function addon:OnDisable()
 	addon:UnregisterEvent("PLAYER_ALIVE")
+	addon:UnregisterEvent("PLAYER_ENTERING_WORLD")
 	addon:UnregisterEvent("PLAYER_LOGOUT")
 	addon:UnregisterEvent("PLAYER_LEVEL_UP")
 	addon:UnregisterEvent("PLAYER_MONEY")

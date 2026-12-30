@@ -118,14 +118,16 @@ local function SaveAIL(sender, ailList)
 end
 
 local function GuildBroadcast(messageType, ...)
+	if not DataStore:AllowsDataExchange() then return end
 	local serializedData = addon:Serialize(messageType, ...)
-	addon:SendCommMessage(commPrefix, serializedData, "GUILD")
+	DataStore:SendExchange(commPrefix, serializedData, "GUILD")
 end
 
 local function GuildWhisper(player, messageType, ...)
+	if not DataStore:AllowsDataExchange() then return end
 	if DataStore:IsGuildMemberOnline(player) then
 		local serializedData = addon:Serialize(messageType, ...)
-		addon:SendCommMessage(commPrefix, serializedData, "WHISPER", player)
+		DataStore:SendExchange(commPrefix, serializedData, "WHISPER", player)
 	end
 end
 
@@ -139,34 +141,38 @@ end
 -- *** Scanning functions ***
 local NUM_EQUIPMENT_SLOTS = 19
 
+local pendingItems = {}
+
 local function ScanInventory()
-	local totalItemLevel = 0
-	local itemCount = 0	
-	
+	local totalItemLevel, itemCount = 0, 0
 	local inventory = addon.ThisCharacter.Inventory
-	wipe(inventory)
-	
+	wipe(pendingItems)
 	for i = 1, NUM_EQUIPMENT_SLOTS do
 		local link = GetInventoryItemLink("player", i)
-		if link then 
-			if IsEnchanted(link) then		-- if there's an enchant, save the full link
-				inventory[i] = link
-			else 									-- .. otherwise, only save the id
-				inventory[i] = tonumber(link:match("item:(%d+)"))
-			end		
-			
-			if (i ~= 4) and (i ~= 19) then		-- InventorySlotId 4 = shirt, 19 = tabard, skip them
+		local id = link and tonumber(link:match("item:(%d+)")) or GetInventoryItemID("player", i)
+		inventory[i] = link and IsEnchanted(link) and link or id
+		if id and i ~= 4 and i ~= 19 then
+			local level = select(4, GetItemInfo(link or id))
+			if level then
+				totalItemLevel = totalItemLevel + level
 				itemCount = itemCount + 1
-				totalItemLevel = totalItemLevel + tonumber(((select(4, GetItemInfo(link))) or 0))
+			else
+				pendingItems[id] = true
 			end
 		end
 	end
-	
-	addon.ThisCharacter.averageItemLvl = (itemCount > 0) and (totalItemLevel / itemCount) or 0
+	if not next(pendingItems) then
+		addon.ThisCharacter.averageItemLvl = itemCount > 0 and totalItemLevel / itemCount or 0
+	end
 	addon.ThisCharacter.lastUpdate = time()
 end
 
--- *** Event Handlers ***
+local function OnItemInfoReceived(event, id, success)
+	if success ~= false and pendingItems[id] then
+		ScanInventory()
+	end
+end
+
 local function OnPlayerAlive()
 	ScanInventory()
 end
@@ -227,6 +233,11 @@ local function _RequestGuildMemberEquipment(member)
 	end
 	
 	-- prevent spamming remote players with too many requests
+	if not main then return end
+	if not DataStore:AllowsDataExchange() then
+		addon:Print(DataStore:GetExchangeHint())
+		return
+	end
 	sentRequests = sentRequests or {}
 	
 	if sentRequests[main] and ((time() - sentRequests[main]) < 5) then		-- if there's a known timestamp , and it was sent less than 5 seconds ago .. exit
@@ -322,7 +333,8 @@ function addon:OnInitialize()
 end
 
 function addon:OnEnable()
-	addon:RegisterEvent("PLAYER_ALIVE", OnPlayerAlive)
+	DataStore:RegisterStartupScan(addon, OnPlayerAlive)
+	addon:RegisterEvent("GET_ITEM_INFO_RECEIVED", OnItemInfoReceived)
 	addon:RegisterEvent("UNIT_INVENTORY_CHANGED", OnUnitInventoryChanged)
 	addon:SetupOptions()
 	
@@ -333,6 +345,8 @@ end
 
 function addon:OnDisable()
 	addon:UnregisterEvent("PLAYER_ALIVE")
+	addon:UnregisterEvent("PLAYER_ENTERING_WORLD")
+	addon:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
 	addon:UnregisterEvent("UNIT_INVENTORY_CHANGED")
 end
 

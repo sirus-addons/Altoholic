@@ -83,7 +83,7 @@ local function Realm_UpdateEx(self, offset, entry, desc)
 			
 			local name, source, sourceID = LineDesc:GetItemData(result, line)
 
-			_G[ entry..i.."Name" ]:SetText(hex .. name)
+			_G[ entry..i.."Name" ]:SetText(hex .. (name or UNKNOWN))
 			_G[ entry..i.."SourceNormalText" ]:SetText(source)
 			_G[ entry..i.."Source" ]:SetID(sourceID)
 			_G[ entry..i.."ItemIconTexture" ]:SetTexture(LineDesc:GetItemTexture(result));				
@@ -263,6 +263,7 @@ function ns:Loots_Update()
 			itemButton.border:Hide()
 			
 			local itemName, _, itemRarity, itemLevel = GetItemInfo(itemID)
+			itemName, itemRarity, itemLevel = itemName or UNKNOWN, itemRarity or 1, itemLevel or ""
 			local r, g, b, hex = GetItemQualityColor(itemRarity)
 			
 			if itemRarity >= 2 then
@@ -335,6 +336,7 @@ function ns:Upgrade_Update()
 			itemButton.border:Hide()
 			
 			local itemName, _, itemRarity, itemLevel = GetItemInfo(itemID)
+			itemName, itemRarity, itemLevel = itemName or UNKNOWN, itemRarity or 1, itemLevel or ""
 			local r, g, b, hex = GetItemQualityColor(itemRarity)
 			
 			if itemRarity >= 2 then
@@ -416,13 +418,13 @@ end
 local function SortByItemName(a, b, ascending)
 	local nameA, nameB
 	if a.id then
-		nameA = GetItemInfo(a.id)
+		nameA = GetItemInfo(a.id) or ""
 	else		-- some crafts do not have an item ID, since no item is created (ex: enchanting)
 		nameA = GetCraftName(a.char, a.location, a.craftNum)
 	end
 
 	if b.id then
-		nameB = GetItemInfo(b.id)
+		nameB = GetItemInfo(b.id) or ""
 	else
 		nameB = GetCraftName(b.char, b.location, b.craftNum)
 	end
@@ -439,8 +441,8 @@ local function SortByName(a, b, ascending)
 	local LineDescA = desc.Lines[a.linetype]
 	local LineDescB = desc.Lines[b.linetype]
 
-	local nameA = LineDescA:GetItemData(a)			-- retrieve the name ..
-	local nameB = LineDescB:GetItemData(b)
+	local nameA = LineDescA:GetItemData(a) or ""
+	local nameB = LineDescB:GetItemData(b) or ""
 	
 	if ascending then
 		return nameA < nameB
@@ -511,6 +513,12 @@ local results
 function ns:ClearResults()
 	results = results or {}
 	wipe(results)
+	local scroll = AltoholicFrameSearchScrollFrame
+	if scroll and FauxScrollFrame_GetOffset(scroll) ~= 0 then
+		FauxScrollFrame_SetOffset(scroll, 0)
+		local bar = scroll.ScrollBar or AltoholicFrameSearchScrollFrameScrollBar
+		if bar then bar:SetValue(0) end
+	end
 end
 
 function ns:AddResult(t)
@@ -550,6 +558,15 @@ function ns:SortResults(frame, field)
 	ns:Update()
 end
 
+local function SortByItemLevel(button)
+	if ns:GetNumResults() == 0 then
+		ns:Update()
+		return
+	end
+	local descending = addon.Options:Get("SortDescending")
+	button:SortColumn(descending ~= 1 and descending ~= true)
+end
+
 local SEARCH_THISCHAR = 1
 local SEARCH_THISREALM_THISFACTION = 2
 local SEARCH_THISREALM_BOTHFACTIONS = 3
@@ -568,9 +585,10 @@ local currentResultLocation	-- what is actually being searched (bags, bank, equi
 
 local function VerifyItem(item, itemCount)
 	if type(item) == "string" then		-- convert a link to its item id, only data saved
-		item = tonumber(item:match("item:(%d+)"))
+		item = tonumber(item:match("item:(%d+)") or item:match("keystone:(%d+)"))
 	end
 	
+	if not item then return end
 	filters:SetSearchedItem(item)
 	if filters:ItemPassesFilters() then			-- All conditions ok ? save it
 		ns:AddResult( {
@@ -690,9 +708,9 @@ local function BrowseRealm(realm, account, bothFactions)
 			if bothFactions or DS:GetGuildBankFaction(guild) == UnitFactionGroup("player") then
 				currentResultKey = format("%s.%s.%s", account, realm, guildName)
 				
-				for tabID = 1, 6 do
+				for tabID = 1, MAX_GUILDBANK_TABS do
 					local tab = DS:GetGuildBankTab(guild, tabID)
-					if tab.name then
+					if tab and tab.name then
 						for slotID = 1, 98 do
 							currentResultLocation = format("%s (%s - slot %d)", GUILD_BANK, tab.name, slotID)
 							local id, link, count = DS:GetSlotInfo(tab, slotID)
@@ -822,18 +840,11 @@ function ns:FindItem(searchType, searchSubType)
 	
 	if SearchLoots then
 		addon.Tabs.Search:SetMode("loots")
-		if addon.Options:Get("SortDescending") == 1 then 		-- descending sort ?
-			AltoholicTabSearch_Sort3.ascendingSort = true		-- say it's ascending now, it will be toggled
-			ns:SortResults(AltoholicTabSearch_Sort3, "iLvl")
-		else
-			AltoholicTabSearch_Sort3.ascendingSort = nil
-			ns:SortResults(AltoholicTabSearch_Sort3, "iLvl")
-		end
+		SortByItemLevel(AltoholicTabSearch_Sort3)
 	else
 		addon.Tabs.Search:SetMode("realm")
+		ns:Update()
 	end
-
-	ns:Update()
 	collectgarbage()
 end
 
@@ -897,10 +908,12 @@ end
 function ns:FindEquipmentUpgrade()
 	local upgradeType = self.value
 
-	ns:ClearResults()
+	if not currentItemID then return end
 	
 	-- Set Filters
 	local _, itemLink, _, itemLevel, _, itemType, itemSubType, _, itemEquipLoc = GetItemInfo(currentItemID)
+	if not itemLink or type(itemLevel) ~= "number" then return end
+	ns:ClearResults()
 	local itemSlot = addon.Equipment:GetInventoryTypeIndex(itemEquipLoc)
 	
 	filters:SetFilterValue("itemLevel", itemLevel)
@@ -918,11 +931,11 @@ function ns:FindEquipmentUpgrade()
 	end
 	
 	-- Start the search
-	if upgradeType ~= -1 then	-- not an item level upgrade
+	if upgradeType ~= -1 and addon.Loots:FindUpgradeByStats(currentItemID, upgradeType) then
 		ns:SetClass(upgradeType)
-		addon.Loots:FindUpgradeByStats( currentItemID, upgradeType)
-
-	else	-- simple search, point to simple VerifyUpgrade method
+	else
+		upgradeType = -1
+		ns:SetClass(nil)
 		addon.Loots:FindUpgrade()
 		AltoholicSearchOptionsLootInfo:SetText( GREEN .. addon.Options:Get("TotalLoots") .. "|r " .. L["Loots"] .. " / "
 				.. GREEN .. addon.Options:Get("UnknownLoots") .. "|r " .. L["Unknown"])
@@ -939,17 +952,9 @@ function ns:FindEquipmentUpgrade()
 	
 	if upgradeType ~= -1 then	-- not an item level upgrade
 		addon.Tabs.Search:SetMode("upgrade")
+		SortByItemLevel(AltoholicTabSearch_Sort8)
 	else
 		addon.Tabs.Search:SetMode("loots")
+		SortByItemLevel(AltoholicTabSearch_Sort3)
 	end
-	
-	if addon.Options:Get("SortDescending") == 1 then 		-- descending sort ?
-		AltoholicTabSearch_Sort8.ascendingSort = true		-- say it's ascending now, it will be toggled
-		ns:SortResults(AltoholicTabSearch_Sort8, "iLvl")
-	else
-		AltoholicTabSearch_Sort8.ascendingSort = nil
-		ns:SortResults(AltoholicTabSearch_Sort8, "iLvl")
-	end
-
-	ns:Update()
 end

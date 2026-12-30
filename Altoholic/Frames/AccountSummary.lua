@@ -408,6 +408,7 @@ function ns:Level_OnEnter(frame)
 	-- add PVP info if any
 
 	local hk, dk, arena, honor = DS:GetStats(character, "PVP")
+	hk, dk, arena, honor = hk or 0, dk or 0, arena or 0, honor or 0
 	
 	AltoTooltip:AddLine(" ",1,1,1);
 	AltoTooltip:AddDoubleLine(WHITE.. L["Arena points: "] .. GREEN .. arena, "HK: " .. GREEN .. hk )

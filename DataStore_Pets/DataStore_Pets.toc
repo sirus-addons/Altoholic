@@ -1,7 +1,8 @@
-﻿## Interface: 30300
+﻿## Interface: 50400
+## X-SIRUS-VERSION: 1
 ## Title: DataStore_Pets
-## Notes: |@Version: 2@|Stores information about character pets and mounts
-## Author: Thaoky (EU-Marécages de Zangar)
+## Notes: Stores information about character pets and mounts
+## Author: Sirus
 ## Version: 3.3.001
 ## Dependencies: DataStore
 ## OptionalDeps: Ace3

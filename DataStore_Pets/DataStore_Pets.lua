@@ -28,21 +28,23 @@ local AddonDB_Defaults = {
 local COMPANION_ICON_PATH = "Interface\\Icons\\"
 
 local function ScanCompanions(companionType)
-	local list = addon.ThisCharacter[companionType]
-	
-	wipe(list)
-	
-	for i = 1, GetNumCompanions(companionType) do
-		local modelID, name, spellID, icon = GetCompanionInfo(companionType, i);
-		if modelID and name and spellID and icon then
-			-- trim icon path to save memory
-			if strlower(strsub(icon, 1, #COMPANION_ICON_PATH)) == strlower(COMPANION_ICON_PATH) then
-				icon = strsub(icon, #COMPANION_ICON_PATH + 1)
+	local list = {}
+	local count = GetNumCompanions(companionType)
+	for i = 1, count do
+		local modelID, name, spellID, icon = GetCompanionInfo(companionType, i)
+		if spellID then
+			local spellName, _, texture = GetSpellInfo(spellID)
+			name, icon = name or spellName, icon or texture
+			if modelID and name and icon then
+				if strlower(strsub(icon, 1, #COMPANION_ICON_PATH)) == strlower(COMPANION_ICON_PATH) then
+					icon = strsub(icon, #COMPANION_ICON_PATH + 1)
+				end
+				list[#list + 1] = modelID .. "|" .. name .. "|" .. spellID .. "|" .. icon
 			end
-			list[i] = modelID .. "|" .. name .. "|" .. spellID .. "|" .. icon
 		end
 	end
-	
+	if count > 0 and not next(list) then return end
+	addon.ThisCharacter[companionType] = list
 	addon.ThisCharacter.lastUpdate = time()
 end
 
@@ -70,8 +72,7 @@ local function _GetPets(character, companionType)
 end
 
 local function _GetNumPets(pets)
-	assert(type(pets) == "table")		-- this is the pointer to a pet table, obtained through GetPets()
-	return #pets
+	return pets and #pets or 0
 end
 
 local function _GetPetInfo(pets, index)
@@ -112,7 +113,7 @@ local function _GetCompanionSpellID(itemID)
 end
 
 local function _GetCompanionLink(spellID)
-	local name = GetSpellInfo(spellID)
+	local name = GetSpellInfo(spellID) or UNKNOWN
 	return format("|cff71d5ff|Hspell:%s|h[%s]|h|r", spellID, name)
 end
 
@@ -137,12 +138,14 @@ function addon:OnInitialize()
 end
 
 function addon:OnEnable()
-	addon:RegisterEvent("PLAYER_ALIVE", OnPlayerAlive)
+	DataStore:RegisterStartupScan(addon, OnPlayerAlive)
 	addon:RegisterEvent("COMPANION_UPDATE", OnCompanionUpdate)
 	addon:RegisterEvent("COMPANION_LEARNED", OnCompanionLearned)
 end
 
 function addon:OnDisable()
 	addon:UnregisterEvent("PLAYER_ALIVE")
+	addon:UnregisterEvent("PLAYER_ENTERING_WORLD")
 	addon:UnregisterEvent("COMPANION_LEARNED")
+	addon:UnregisterEvent("COMPANION_UPDATE")
 end

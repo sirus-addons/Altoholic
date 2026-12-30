@@ -117,6 +117,7 @@ local function ScanStats()
 
 	-- *** PVP Stats ***
 	t[1], t[2] = GetPVPLifetimeStats()
+	t[1], t[2] = t[1] or 0, t[2] or 0
 	t[3] = GetArenaCurrency()
 	t[4] = GetHonorCurrency()
 	t[5] = nil
@@ -124,19 +125,19 @@ local function ScanStats()
 	stats["PVP"] = table.concat(t, "|")	--	["PVP"] = "honorable kills | dishonorable kills | arena points | honor points"
 	
 	-- *** Arena Teams ***
-	for i = 1, MAX_ARENA_TEAMS do
-		local teamName, teamSize = GetArenaTeam(i)
-		if teamName then
-			stats["Arena"..teamSize] = table.concat({ GetArenaTeam(i) }, "|")
-			-- more info here : http://www.wowwiki.com/API_GetArenaTeam
+	for i, bracket in ipairs({ 2, 3, 5 }) do
+		local rating, _, _, seasonPlayed, seasonWon, weeklyPlayed, weeklyWon = GetPersonalRatedInfo(i)
+		if rating then
+			stats["Arena"..bracket] = table.concat({ "", bracket, rating, weeklyPlayed or 0, weeklyWon or 0,
+				seasonPlayed or 0, seasonWon or 0, weeklyPlayed or 0, seasonPlayed or 0, "", rating }, "|")
 		end
 	end
-	
+
 	addon.ThisCharacter.lastUpdate = time()
 end
 
 function addon:OnEnable()
-	addon:RegisterEvent("PLAYER_ALIVE")
+	DataStore:RegisterStartupScan(addon)
 	addon:RegisterEvent("UNIT_INVENTORY_CHANGED", function(event, unit)
 		if unit == "player" then
 			ScanStats()
@@ -146,6 +147,7 @@ end
 
 function addon:OnDisable()
 	addon:UnregisterEvent("PLAYER_ALIVE")
+	addon:UnregisterEvent("PLAYER_ENTERING_WORLD")
 	addon:UnregisterEvent("UNIT_INVENTORY_CHANGED")
 end
 

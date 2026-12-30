@@ -27,11 +27,11 @@ function ns:DrawTab(tabID)
 	if not tabID then		
 		-- will be nil when clicking on the guild bank tab for the first time, so find the first available one
 		-- called in OnShow (tabguildbank.xml)
-		for i=1, 6 do
+		for i=1, MAX_GUILDBANK_TABS do
 			if DataStore:GetGuildBankTabName(guild, i) then
 				tabID = i
 				
-				for i=1, 6 do 
+				for i=1, MAX_GUILDBANK_TABS do
 					_G[ "AltoholicTabGuildBankMenuItem"..i ]:UnlockHighlight();
 				end
 				_G[ "AltoholicTabGuildBankMenuItem"..tabID ]:LockHighlight();

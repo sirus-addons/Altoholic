@@ -129,14 +129,16 @@ local function SaveVersion(sender, version)
 end
 
 local function GuildBroadcast(messageType, ...)
+	if not DataStore:AllowsDataExchange() then return end
 	local serializedData = addon:Serialize(messageType, ...)
-	addon:SendCommMessage(commPrefix, serializedData, "GUILD")
+	DataStore:SendExchange(commPrefix, serializedData, "GUILD")
 end
 
 local function GuildWhisper(player, messageType, ...)
+	if not DataStore:AllowsDataExchange() then return end
 	if DataStore:IsGuildMemberOnline(player) then
 		local serializedData = addon:Serialize(messageType, ...)
-		addon:SendCommMessage(commPrefix, serializedData, "WHISPER", player)
+		DataStore:SendExchange(commPrefix, serializedData, "WHISPER", player)
 	end
 end
 
@@ -245,7 +247,7 @@ local function LocalizeProfessionSpellIDs()
 	local localizedName
 	for englishName, spellID in pairs(ProfessionSpellID) do
 		localizedName = GetSpellInfo(spellID)
-		localizedSpells[localizedName] = spellID
+		if localizedName then localizedSpells[localizedName] = spellID end
 	end
 	
 	for name, id in pairs(localizedSpells) do
@@ -255,165 +257,60 @@ end
 
 -- *** Scanning functions ***
 
-local selectedTradeSkillIndex
-local subClasses, subClassID, subClassFilters
-local invSlots, invSlotID, invSlotFilters
-local haveMats
-
-local function GetSubClassID()
-	-- The purpose of this function is to get the subClassID in a UI independant way
-	-- ie: without relying on UIDropDownMenu_GetSelectedID(TradeSkillSubClassDropDown), which uses a hardcoded frame name.
-	
-	if GetTradeSkillSubClassFilter(0) then		-- if "All Subclasses" is selected, GetTradeSkillSubClassFilter() will return 1 for all indexes, including 0
-		return 1				-- thus return 1 as selected id	(as would be returned by UIDropDownMenu_GetSelectedID(TradeSkillSubClassDropDown))
-	end
-
-	local filter
-	for i = 1, #subClasses do
-	   filter = GetTradeSkillSubClassFilter(i)
-	   if filter then
-	      return i+1			-- ex: 3rd element of the subClasses array, but 4th in the dropdown due to "All Subclasses", so return i+1
-	   end
-	end
-end
-
-local function GetInvSlotID()
-	-- The purpose of this function is to get the invSlotID in a UI independant way	(same as GetSubClassID)
-	-- ie: without relying on UIDropDownMenu_GetSelectedID(TradeSkillInvSlotDropDown), which uses a hardcoded frame name.
-
-	if GetTradeSkillInvSlotFilter(0) then		-- if "All Slots" is selected, GetTradeSkillInvSlotFilter() will return 1 for all indexes, including 0
-		return 1				-- thus return 1 as selected id	(as would be returned by  UIDropDownMenu_GetSelectedID(TradeSkillInvSlotDropDown))
-	end
-
-	local filter
-	for i = 1, #invSlots do
-	   filter = GetTradeSkillInvSlotFilter(i)
-	   if filter then
-	      return i+1			-- ex: 3rd element of the invSlots array, but 4th in the dropdown due to "All Slots", so return i+1
-	   end
-	end
-end
-
 local function SaveActiveFilters()
-	selectedTradeSkillIndex = GetTradeSkillSelectionIndex()
-	
-	subClasses = { GetTradeSkillSubClasses() }
-	invSlots = { GetTradeSkillInvSlots() }
-	subClassID = GetSubClassID()
-	invSlotID = GetInvSlotID()
-	subClassFilters = {}
-	for i = 1, #subClasses do
-		subClassFilters[i] = GetTradeSkillSubClassFilter(i)
+	local filters = {
+		selection = GetTradeSkillSelectionIndex(),
+		makeable = GetTradeSkillOnlyShowMakeable(),
+		skillUps = GetTradeSkillOnlyShowSkillUps(),
+	}
+	if not GetTradeSkillInvSlotFilter(0) then
+		local slots = { GetTradeSkillInvSlots() }
+		filters.slots = {}
+		for i = 1, #slots do
+			filters.slots[i] = GetTradeSkillInvSlotFilter(i) and 1 or 0
+		end
+		if #slots > 0 then SetTradeSkillInvSlotFilter(0, 1, 1) end
 	end
-	invSlotFilters = {}
-	for i = 1, #invSlots do
-		invSlotFilters[i] = GetTradeSkillInvSlotFilter(i)
-	end
-	
-	-- Subclasses
-	SetTradeSkillSubClassFilter(0, 1, 1)	-- this checks "All subclasses"
-	if TradeSkillSubClassDropDown then
-		UIDropDownMenu_SetSelectedID(TradeSkillSubClassDropDown, 1)
-	end
-	
-	-- Inventory slots
-	SetTradeSkillInvSlotFilter(0, 1, 1)		-- this checks "All slots"
-	if TradeSkillInvSlotDropDown then
-		UIDropDownMenu_SetSelectedID(TradeSkillInvSlotDropDown, 1)
-	end
-	
-	-- Have Materials
-	if TradeSkillFrameAvailableFilterCheckButton then
-		haveMats = TradeSkillFrameAvailableFilterCheckButton:GetChecked()	-- nil or true
-		TradeSkillFrameAvailableFilterCheckButton:SetChecked(false)
-	end
-	if GetTradeSkillOnlyShowMakeable then
-		haveMats = GetTradeSkillOnlyShowMakeable()
-	end
-	TradeSkillOnlyShowMakeable(false)
+	if filters.makeable then TradeSkillOnlyShowMakeable(false) end
+	if filters.skillUps then TradeSkillOnlyShowSkillUps(false) end
+	return filters
 end
 
-local function RestoreActiveFilters()
-	-- Subclasses
-	if subClassID ~= 1 then
-		for i = 1, #subClasses do
-			SetTradeSkillSubClassFilter(i, subClassFilters[i] and 1 or 0)
+local function RestoreActiveFilters(filters)
+	if filters.slots then
+		for i, value in ipairs(filters.slots) do
+			SetTradeSkillInvSlotFilter(i, value)
 		end
 	end
-	subClassID = subClassID or 1
-	
-	local frame = TradeSkillSubClassDropDown
-	if frame then	-- other addons might nil this frame (delayed load, etc..), so secure DDM calls
-		local text = (subClassID == 1) and ALL_SUBCLASSES or subClasses[subClassID-1]
-		UIDropDownMenu_SetSelectedID(frame, subClassID)
-		UIDropDownMenu_SetText(frame, text);
+	if filters.makeable then TradeSkillOnlyShowMakeable(true) end
+	if filters.skillUps then TradeSkillOnlyShowSkillUps(true) end
+	if filters.selection and filters.selection > 0 and filters.selection ~= GetTradeSkillSelectionIndex() then
+		SelectTradeSkill(filters.selection)
 	end
-	
-	subClassID = nil
-	wipe(subClasses)
-	subClasses = nil
-	subClassFilters = nil
-	
-	-- Inventory slots
-	if invSlotID ~= 1 then
-		for i = 1, #invSlots do
-			SetTradeSkillInvSlotFilter(i, invSlotFilters[i] and 1 or 0)
-		end
-	end
-	invSlotID = invSlotID or 1
-	
-	frame = TradeSkillInvSlotDropDown
-	if frame then
-		local text = (invSlotID == 1) and ALL_INVENTORY_SLOTS or invSlots[invSlotID-1]
-		UIDropDownMenu_SetSelectedID(frame, invSlotID)
-		UIDropDownMenu_SetText(frame, text);
-	end
-	
-	invSlotID = nil
-	wipe(invSlots)
-	invSlots = nil
-	invSlotFilters = nil
-	
-	-- Have Materials
-	if TradeSkillFrameAvailableFilterCheckButton then
-		TradeSkillFrameAvailableFilterCheckButton:SetChecked(haveMats or false)
-	end
-	TradeSkillOnlyShowMakeable(haveMats or false)
-	haveMats = nil
-	
-	SelectTradeSkill(selectedTradeSkillIndex)
-	selectedTradeSkillIndex = nil
 end
 
-local headersState = {}
+local function IsHeader(skillType)
+	return skillType == "header" or skillType == "subheader"
+end
 
 local function SaveHeaders()
-	local headerCount = 0		-- use a counter to avoid being bound to header names, which might not be unique.
-	
-	for i = GetNumTradeSkills(), 1, -1 do		-- 1st pass, expand all categories
-		local _, skillType, _, isExpanded  = GetTradeSkillInfo(i)
-		 if (skillType == "header") then
-			headerCount = headerCount + 1
-			if not isExpanded then
-				ExpandTradeSkillSubClass(i)
-				headersState[headerCount] = true
-			end
+	local collapsed = {}
+	local i = 1
+	while i <= GetNumTradeSkills() do
+		local _, skillType, _, expanded = GetTradeSkillInfo(i)
+		if IsHeader(skillType) and not expanded then
+			collapsed[#collapsed + 1] = i
+			ExpandTradeSkillSubClass(i)
 		end
+		i = i + 1
 	end
+	return collapsed
 end
 
-local function RestoreHeaders()
-	local headerCount = 0
-	for i = GetNumTradeSkills(), 1, -1 do
-		local _, skillType  = GetTradeSkillInfo(i)
-		if (skillType == "header") then
-			headerCount = headerCount + 1
-			if headersState[headerCount] then
-				CollapseTradeSkillSubClass(i)
-			end
-		end
+local function RestoreHeaders(collapsed)
+	for i = #collapsed, 1, -1 do
+		CollapseTradeSkillSubClass(collapsed[i])
 	end
-	wipe(headersState)
 end
 
 local function ScanCooldowns(keepOthers)
@@ -427,7 +324,7 @@ local function ScanCooldowns(keepOthers)
 	for i = 1, GetNumTradeSkills() do
 		local skillName, skillType = GetTradeSkillInfo(i)
 		
-		if skillType ~= "header" then
+		if skillName and not IsHeader(skillType) then
 			local cooldown = GetTradeSkillCooldown(i)
 			if cooldown then
 				for j = #profession.Cooldowns, 1, -1 do
@@ -443,45 +340,26 @@ end
 
 local function ScanProfessionLinks()
 	local char = addon.ThisCharacter
-	
 	if not char then return end
-
-	for i = GetNumSkillLines(), 1, -1 do		-- 1st pass, expand all categories
-		local _, isHeader = GetSkillLineInfo(i)
-		if isHeader then
-			ExpandSkillHeader(i)
+	local professions = DataStore:GetProfessionList()
+	if not professions then return end
+	for _, profession in pairs(char.Professions) do
+		if profession.isPrimary or profession.isSecondary then profession.inactive = true end
+		profession.isPrimary = nil
+		profession.isSecondary = nil
+	end
+	for _, info in ipairs(professions) do
+		local profession = char.Professions[info.name]
+		profession.inactive = nil
+		profession[info.primary and "isPrimary" or "isSecondary"] = true
+		profession.Rank, profession.MaxRank = info.rank, info.maxRank
+		profession.SpellID = GetProfessionID(info.name)
+		local _, link = GetSpellLink(info.name)
+		if type(link) == "string" and link:find("trade:", 1, true) then
+			profession.FullLink = link
 		end
 	end
-
-	local category
-	for i = 1, GetNumSkillLines() do
-		local skillName, isHeader, _, skillRank, _, _, skillMaxRank = GetSkillLineInfo(i)
-		
-		if isHeader then
-			category = skillName
-		else
-			if category and skillName then
-				local field
-				
-				if category == L["Professions"] then
-					field = "isPrimary"
-				end
-				
-				if category == L["Secondary Skills"] then
-					field = "isSecondary"
-				end
-				
-				if field then
-					char.Professions[skillName][field] = true
-					-- should be nil anyway for fishing, mining, etc..
-					local newLink = select(2, GetSpellLink(skillName))
-					if newLink then		-- sometimes a nil value may be returned, so keep the old one if nil
-						char.Professions[skillName].FullLink = newLink
-					end
-				end
-			end
-		end
-	end
+	char.lastUpdate = time()
 end
 
 local SkillTypeToColor = {
@@ -492,78 +370,90 @@ local SkillTypeToColor = {
 	["trivial"] = 4,		-- grey
 }
 
-local function ScanRecipes()
-	local tradeskillName = GetTradeSkillLine()
-	if not tradeskillName or tradeskillName == "UNKNOWN" then return end		-- may happen after a patch, or under extreme lag, so do not save anything to the db !
-
-	local char = addon.ThisCharacter
-	local profession = char.Professions[tradeskillName]
-	local crafts = profession.Crafts
-	wipe(crafts)
-
-	profession.FullLink = select(2, GetSpellLink(tradeskillName))
-
-	local NumCrafts = 0
-	local color, craftInfo, link
-
+local function ScanRecipes(tradeskillName)
+	local crafts = {}
+	local count = 0
 	for i = 1, GetNumTradeSkills() do
-		local skillName, skillType = GetTradeSkillInfo(i)
-		color = SkillTypeToColor[skillType]
-		
-		if skillType == "header" then
-			craftInfo = skillName or ""
+		local name, skillType = GetTradeSkillInfo(i)
+		if not name then return end
+		if IsHeader(skillType) then
+			crafts[i] = "0|" .. name
 		else
-			link = GetTradeSkillRecipeLink(i)
-			craftInfo = tonumber(link:match("enchant:(%d+)"))		-- this actually extracts the spellID
-			NumCrafts = NumCrafts + 1
+			local id = C_TradeSkillUI.GetRecipeIDForIndex(i)
+			if not id then return end
+			crafts[i] = (SkillTypeToColor[skillType] or 4) .. "|" .. id
+			count = count + 1
 		end
-		crafts[i] = color .. "|" .. craftInfo
 	end
-	
-	profession.NumCrafts = NumCrafts
+	if count == 0 then return end
+
+	local profession = addon.ThisCharacter.Professions[tradeskillName]
+	local link = GetTradeSkillListLink()
+	if type(link) == "string" and link:find("trade:", 1, true) then profession.FullLink = link end
+	profession.Crafts = crafts
+	profession.NumCrafts = count
+	addon.ThisCharacter.lastUpdate = time()
+	return true
 end
 
 local function ScanTradeSkills()
-	SaveActiveFilters()
-	SaveHeaders()
-	ScanRecipes()
-	ScanCooldowns()
-	RestoreHeaders()
-	RestoreActiveFilters()
-	
-	addon.ThisCharacter.lastUpdate = time()
-end
+	if not addon.isOpen or IsTradeSkillLinked() or IsTradeSkillGuild() then return end
+	if not IsTradeSkillReady() then return end
+	local name = GetTradeSkillLine()
+	if not name or name == "UNKNOWN" or name == UNKNOWN then return end
 
--- *** Event Handlers ***
-local function OnPlayerAlive()
-	ScanProfessionLinks()
+	local filters = TradeSkillFrame and TradeSkillFrame.filterTbl
+	if (filters and (filters.subClassValue or 0) > 0) or (TradeSkillFrameSearchBox and TradeSkillFrameSearchBox:GetText() ~= "") then
+		ScanCooldowns(true)
+		return
+	end
+
+	local saved = SaveActiveFilters()
+	local headers = SaveHeaders()
+	local scanned = ScanRecipes(name)
+	if scanned then ScanCooldowns() end
+	RestoreHeaders(headers)
+	RestoreActiveFilters(saved)
+	return scanned
 end
 
 local function OnTradeSkillClose()
 	addon:UnregisterEvent("TRADE_SKILL_CLOSE")
 	addon:UnregisterEvent("TRADE_SKILL_UPDATE")
+	if addon.scanTimer then
+		addon:CancelTimer(addon.scanTimer)
+		addon.scanTimer = nil
+	end
 	addon.isOpen = nil
 end
 
+local function QueueScan()
+	if not addon.isOpen or addon.scanTimer then return end
+	addon.scanTimer = addon:ScheduleTimer(function()
+		addon.scanTimer = nil
+		addon:UnregisterEvent("TRADE_SKILL_UPDATE")
+		if not ScanTradeSkills() and addon.isOpen then
+			addon:RegisterEvent("TRADE_SKILL_UPDATE", QueueScan)
+		end
+	end, 0.1)
+end
+
 local function OnTradeSkillShow()
-	if IsTradeSkillLinked() then return end
-	
+	OnTradeSkillClose()
+	if IsTradeSkillLinked() or IsTradeSkillGuild() then return end
 	addon.isOpen = true
 	addon:RegisterEvent("TRADE_SKILL_CLOSE", OnTradeSkillClose)
-	ScanTradeSkills()
+	addon:RegisterEvent("TRADE_SKILL_UPDATE", QueueScan)
+	QueueScan()
 end
 
 local function OnTradeSkillUpdate()
-	-- The hook in DoTradeSkill will register this event so that we only update skills once.
-	-- unregister it before calling the update, or the event will be called recursively (due to expand/collapse)
 	addon:UnregisterEvent("TRADE_SKILL_UPDATE")
-	ScanCooldowns(true)	-- only cooldowns need to be refreshed
+	if addon.isOpen and not IsTradeSkillLinked() and not IsTradeSkillGuild() and GetTradeSkillLine() then
+		ScanCooldowns(true)
+	end
 end
 
--- this turns
---	"Your skill in %s has increased to %d."
--- into
---	"Your skill in (.+) has increased to (%d+)."
 local arg1pattern, arg2pattern
 if GetLocale() == "deDE" then		
 	-- ERR_SKILL_UP_SI = "Eure Fertigkeit '%1$s' hat sich auf %2$d erhöht.";
@@ -581,7 +471,7 @@ local function OnChatMsgSkill(self, msg)
 	if msg and addon.isOpen then	-- point gained while ts window is open ? rescan
 		local skill = msg:gsub("|3%-%d+%((.-)%)", "%1"):match(skillUpMsg)
 		if skill and skill == GetTradeSkillLine() then	-- if we gained a skill point in the currently opened profession pane, rescan
-			ScanTradeSkills()
+			QueueScan()
 		end
 	end
 end
@@ -601,6 +491,8 @@ local function _GetProfessionInfo(profession)
 	-- or a link (type == string)
 	local link
 	if type(profession) == "table" then
+		if profession.inactive then return end
+		if profession.Rank then return profession.Rank, profession.MaxRank, profession.SpellID end
 		link = profession.FullLink
 	elseif type(profession) == "string" then
 		link = profession
@@ -613,6 +505,7 @@ local function _GetProfessionInfo(profession)
 end
 
 local function _GetNumCraftLines(profession)
+	if not profession or profession.inactive then return 0 end
 	return #profession.Crafts
 end
 	
@@ -640,7 +533,7 @@ end
 
 local function _GetNumActiveCooldowns(profession)
 	assert(type(profession) == "table")		-- this is the pointer to a profession table, obtained through addon:GetProfession()
-	return #profession.Cooldowns
+	return profession.inactive and 0 or #profession.Cooldowns
 end
 
 local function _ClearExpiredCooldowns(profession)
@@ -800,7 +693,8 @@ function addon:OnInitialize()
 end
 
 function addon:OnEnable()
-	addon:RegisterEvent("PLAYER_ALIVE", OnPlayerAlive)
+	DataStore:RegisterStartupScan(addon, ScanProfessionLinks)
+	addon:RegisterEvent("SKILL_LINES_CHANGED", ScanProfessionLinks)
 	addon:RegisterEvent("TRADE_SKILL_SHOW", OnTradeSkillShow)
 	addon:RegisterEvent("CHAT_MSG_SKILL", OnChatMsgSkill)
 	
@@ -810,7 +704,10 @@ function addon:OnEnable()
 end
 
 function addon:OnDisable()
+	OnTradeSkillClose()
 	addon:UnregisterEvent("PLAYER_ALIVE")
+	addon:UnregisterEvent("PLAYER_ENTERING_WORLD")
+	addon:UnregisterEvent("SKILL_LINES_CHANGED")
 	addon:UnregisterEvent("TRADE_SKILL_SHOW")
 	addon:UnregisterEvent("CHAT_MSG_SKILL")
 end
@@ -838,19 +735,6 @@ end
 
 -- *** Hooks ***
 -- todo : change the hooks, do them the Ace way
-hooksecurefunc("DoTradeSkill", function()		-- this hook is necessary to get cooldown information after a craft
-	addon:RegisterEvent("TRADE_SKILL_UPDATE", OnTradeSkillUpdate)
+hooksecurefunc("DoTradeSkill", function()
+	if addon.isOpen then addon:RegisterEvent("TRADE_SKILL_UPDATE", OnTradeSkillUpdate) end
 end)
-
-local Orig_AbandonSkill = AbandonSkill
-
-function AbandonSkill(index, ...)
-	local skillName = GetSkillLineInfo(index)				-- get the name of the profession that is being abandonned
-
-	Orig_AbandonSkill(index, ...)
-	
-	-- clear the list of recipes
-	local char = addon.ThisCharacter
-	wipe(char.Professions[skillName])
-	char.Professions[skillName] = nil
-end
