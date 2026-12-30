@@ -1,6 +1,7 @@
 ﻿## Interface: 50400
+## X-SIRUS-VERSION: 1
 ## Title: DataStore_Stats
-## Notes: |@Version: 2@|Stores information about character statistics
+## Notes: Stores information about character statistics
 ## Author: Sirus
 ## Version: 3.3.001
 ## Dependencies: DataStore

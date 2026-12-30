@@ -1,6 +1,7 @@
 ﻿## Interface: 50400
+## X-SIRUS-VERSION: 1
 ## Title: DataStore
-## Notes: |@Version: 2@|Main DataStore Module
+## Notes: Main DataStore Module
 ## Author: Sirus
 ## Version: 3.3.001
 ## OptionalDeps: Ace3, LibAboutPanel 

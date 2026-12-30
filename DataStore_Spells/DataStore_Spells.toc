@@ -1,6 +1,7 @@
 ﻿## Interface: 50400
+## X-SIRUS-VERSION: 1
 ## Title: DataStore_Spells
-## Notes: |@Version: 2@|Stores information about character spells
+## Notes: Stores information about character spells
 ## Author: Sirus
 ## Version: 3.3.001
 ## Dependencies: DataStore

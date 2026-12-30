@@ -1,6 +1,7 @@
 ﻿## Interface: 50400
+## X-SIRUS-VERSION: 1
 ## Title: DataStore_Skills
-## Notes: |@Version: 2@|Stores information about character skills
+## Notes: Stores information about character skills
 ## Author: Sirus
 ## Version: 3.3.002
 ## Dependencies: DataStore

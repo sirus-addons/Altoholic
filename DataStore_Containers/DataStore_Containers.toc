@@ -1,6 +1,7 @@
 ﻿## Interface: 50400
+## X-SIRUS-VERSION: 1
 ## Title: DataStore_Containers
-## Notes: |@Version: 2@|Stores information about character bags, bank, and guild banks
+## Notes: Stores information about character bags, bank, and guild banks
 ## Author: Sirus
 ## Version: 3.3.001
 ## Dependencies: DataStore

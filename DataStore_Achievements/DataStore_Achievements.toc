@@ -1,6 +1,7 @@
 ﻿## Interface: 50400
+## X-SIRUS-VERSION: 1
 ## Title: DataStore_Achievements
-## Notes: |@Version: 2@|Stores information about character achievements
+## Notes: Stores information about character achievements
 ## Author: Sirus
 ## Version: 3.3.001
 ## Dependencies: DataStore

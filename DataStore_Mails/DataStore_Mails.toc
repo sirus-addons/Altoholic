@@ -1,6 +1,7 @@
 ﻿## Interface: 50400
+## X-SIRUS-VERSION: 1
 ## Title: DataStore_Mails
-## Notes: |@Version: 2@|Stores information about character mails
+## Notes: Stores information about character mails
 ## Author: Sirus
 ## Version: 3.3.001
 ## Dependencies: DataStore

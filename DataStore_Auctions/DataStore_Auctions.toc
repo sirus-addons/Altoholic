@@ -1,6 +1,7 @@
 ﻿## Interface: 50400
+## X-SIRUS-VERSION: 1
 ## Title: DataStore_Auctions
-## Notes: |@Version: 2@|Stores information about character auctions and bids
+## Notes: Stores information about character auctions and bids
 ## Author: Sirus
 ## Version: 3.3.001
 ## Dependencies: DataStore
